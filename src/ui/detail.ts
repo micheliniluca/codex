@@ -121,6 +121,14 @@ export class DetailPanel {
       tag: inp(v.tag.join(', ')),
       note: h('textarea', { rows: 3 }, v.note),
     };
+    // colonne aggiunte dagli utenti: per i campi della codifica si mostra il valore scritto a mano (vuoto = dal nome del file)
+    const extra = p.config.colonne.map(c => {
+      const val = v.campi[c.chiave] ?? '';
+      const el = c.tipo === 'data' ? inp(val, 'date')
+        : c.tipo === 'elenco' ? h('select', {}, ...[...new Set(['', ...c.valori, val])].map(x => h('option', { value: x, selected: x === val }, x || '—')))
+          : inp(val);
+      return { c, el, val };
+    });
     const salva = h('button', { class: 'primary small', disabled: true }, 'Salva modifiche');
     const form = h('div', { class: 'edit-grid' },
       h('label', { class: 'field span2' }, h('span', {}, 'Titolo'), f.titolo),
@@ -130,6 +138,7 @@ export class DetailPanel {
       h('label', { class: 'field' }, h('span', {}, 'Data concordata'), f.dataConcordata),
       h('label', { class: 'field' }, h('span', {}, 'Stato'), f.stato),
       h('label', { class: 'field' }, h('span', {}, 'Tag'), f.tag),
+      ...extra.map(x => h('label', { class: 'field' }, h('span', {}, x.c.nome), x.el)),
       h('label', { class: 'field span2' }, h('span', {}, 'Note'), f.note),
       h('div', { class: 'span2 row end' }, salva),
     );
@@ -140,7 +149,11 @@ export class DetailPanel {
     });
     const changed = () => {
       const r = read();
-      return Object.fromEntries(Object.entries(r).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(v[k as keyof VoceData]))) as Partial<VoceData>;
+      const out = Object.fromEntries(Object.entries(r).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(v[k as keyof VoceData]))) as Partial<VoceData>;
+      // solo le colonne aggiunte che cambiano: le altre restano come sono (anche se nel frattempo un altro utente le ha modificate)
+      const campi = Object.fromEntries(extra.map(x => [x.c.chiave, x.el.value.trim()]).filter(([k, x]) => x !== (v.campi[k] ?? '')));
+      if (Object.keys(campi).length) out.campi = campi;
+      return out;
     };
     form.addEventListener('input', () => { salva.disabled = !Object.keys(changed()).length; });
     salva.addEventListener('click', async () => { const c = changed(); if (Object.keys(c).length) await this.actions.saveVoce(v.id, c); });

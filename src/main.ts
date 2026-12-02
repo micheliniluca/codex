@@ -2,9 +2,11 @@
 import './style.css';
 import { Project, hasRegistry } from './project';
 import { ensurePermission, forgetProject, pickFolder, recentProjects, rememberProject, type RecentProject } from './fsroot';
-import type { CodexEvent, Direzione, Voce } from './model';
+import type { CodexEvent, ColonnaPersonalizzata, Direzione, Voce } from './model';
+import { chiaveDa, nuovaColonna } from './colonne';
 import { exportWorkbook } from './excel';
 import { todayIso } from './state';
+import { campiCodifica, campiVoce } from './naming';
 import { alertBox, clear, h, modal, prompt, toast } from './ui/dom';
 import { SpedizioniTable, VociTable } from './ui/tables';
 import { DetailPanel } from './ui/detail';
@@ -103,7 +105,71 @@ let sped: SpedizioniTable;
 let detail: DetailPanel;
 let countEl: HTMLElement, selEl: HTMLElement, titleEl: HTMLElement, bulkEl: HTMLElement;
 const tabBtn: Partial<Record<Tab, HTMLButtonElement>> = {};
-let vociHost: HTMLElement, spedHost: HTMLElement, aperteLbl: HTMLElement;
+let vociHost: HTMLElement, spedHost: HTMLElement, aperteLbl: HTMLElement, colonneBtn: HTMLElement;
+
+/** Elenco delle colonne da spuntare; le modifiche si applicano subito e restano per questo progetto. */
+async function openColonne(): Promise<void> {
+  const lista = h('div', { class: 'colonne-lista' });
+  const render = () => {
+    clear(lista);
+    for (const c of voci.colonne()) {
+      const cb = h('input', { type: 'checkbox', checked: c.visibile });
+      cb.addEventListener('change', () => voci.mostraColonna(c.field, cb.checked));
+      lista.append(h('label', { class: 'check' }, cb, c.title, c.tipo !== 'base' ? h('span', { class: 'muted small' }, c.tipo === 'codifica' ? ' · codifica' : ' · aggiunta') : ''));
+    }
+  };
+  render();
+
+  // nuova colonna al volo: vale per tutto il progetto (configurazione condivisa)
+  const nome = h('input', { type: 'text', placeholder: 'es. Responsabile' });
+  const tipo = h('select', {}, h('option', { value: 'testo' }, 'Testo'), h('option', { value: 'data' }, 'Data'), h('option', { value: 'elenco' }, 'Elenco di valori'));
+  const valori = h('input', { type: 'text', placeholder: 'valori separati da virgola' });
+  const valoriLbl = h('label', { class: 'field grow' }, h('span', {}, 'Valori'), valori);
+  valoriLbl.style.display = 'none';
+  tipo.addEventListener('change', () => { valoriLbl.style.display = tipo.value === 'elenco' ? '' : 'none'; });
+  const aggiungi = h('button', { class: 'primary small' }, '+ Aggiungi colonna');
+  aggiungi.addEventListener('click', async () => {
+    const n = nome.value.trim();
+    if (!project || !n) { nome.focus(); return; }
+    const tutte = voci.colonne();
+    if (tutte.some(c => c.tipo !== 'codifica' && c.title.toLowerCase() === n.toLowerCase())) { toast(`Esiste già una colonna «${n}»`, 'err'); return; }
+    aggiungi.disabled = true;
+    try {
+      await grantWrite();
+      const t = tipo.value as ColonnaPersonalizzata['tipo'];
+      const vals = valori.value.split(',').map(x => x.trim()).filter(Boolean);
+      // un nome uguale a un campo della codifica (es. "Disegno") ne permette la correzione a mano
+      const campiCod = campiCodifica(project.config.profili);
+      const c = await project.aggiungiColonna(es => {
+        const k = chiaveDa(n, []);
+        return campiCod.includes(k) && !es.some(x => x.chiave === k) ? { chiave: k, nome: n, tipo: t, valori: t === 'elenco' ? vals : [] } : nuovaColonna(n, t, vals, es);
+      });
+      await refreshView();
+      nome.value = ''; valori.value = '';
+      render();
+      toast(`Colonna «${c.nome}» aggiunta per tutto il progetto`, 'ok');
+    } catch (e) { toast((e as Error).message, 'err'); }
+    finally { aggiungi.disabled = false; }
+  });
+  nome.addEventListener('keydown', e => { if (e.key === 'Enter') aggiungi.click(); });
+
+  const body = h('div', {},
+    h('p', { class: 'hint' }, 'Per cambiare l\'ordine trascina l\'intestazione della colonna nella tabella; per la larghezza trascinane il bordo. Le scelte restano su questo PC, per questo progetto.'),
+    lista,
+    h('button', { class: 'link', onclick: async () => { await voci.ripristina(); render(); } }, 'Ripristina le colonne predefinite'),
+    h('div', { class: 'nuova-colonna' },
+      h('h4', {}, 'Nuova colonna'),
+      h('div', { class: 'row wrap' },
+        h('label', { class: 'field grow' }, h('span', {}, 'Nome'), nome),
+        h('label', { class: 'field' }, h('span', {}, 'Tipo'), tipo),
+        valoriLbl,
+        aggiungi,
+      ),
+      h('p', { class: 'hint' }, 'La colonna si aggiunge per tutti gli utenti del progetto. I valori si inseriscono nella scheda della voce, con Modifica… su più voci o da Excel. Rinomina ed eliminazione in Impostazioni.'),
+    ),
+  );
+  await modal({ title: 'Colonne', body, cancelValue: undefined, buttons: [{ label: 'Chiudi', value: undefined, primary: true }] });
+}
 
 function buildShell(): void {
   shellBuilt = true;
@@ -153,6 +219,7 @@ function buildShell(): void {
       search,
       aperteLbl,
       h('button', { class: 'link', onclick: () => { voci.clearHeaderFilters(); sped.clearHeaderFilters(); search.value = ''; voci.setRicerca(''); sped.setRicerca(''); } }, 'Azzera filtri'),
+      colonneBtn = h('button', { class: 'secondary small', onclick: openColonne, title: 'Scegli le colonne da mostrare; per spostarle trascina l\'intestazione' }, 'Colonne…'),
       h('span', { class: 'spacer' }),
       bulkEl, selEl, countEl,
     ),
@@ -193,6 +260,7 @@ function setTab(t: Tab, resetDetail = true): void {
   vociHost.style.display = isSped ? 'none' : '';
   spedHost.style.display = isSped ? '' : 'none';
   aperteLbl.style.display = isSped ? 'none' : '';
+  colonneBtn.style.display = isSped ? 'none' : '';
   if (!isSped) voci.setDirezione(t);
   (isSped ? sped : voci).redraw();
   if (resetDetail) detail.empty();
@@ -222,7 +290,13 @@ async function refreshView(): Promise<void> {
   tabBtn.ingresso!.textContent = `↘ In ingresso (${vs.filter(v => v.direzione === 'ingresso').length})`;
   tabBtn.spedizioni!.textContent = `✉ Spedizioni (${project.state.spedizioni.size})`;
   for (const d of ['uscita', 'ingresso'] as Direzione[]) if (ritardi(d)) tabBtn[d]!.append(h('span', { class: 'pill p-mancante', title: 'Scadute e non ancora consegnate/ricevute' }, String(ritardi(d))));
-  await voci.setData(vs);
+  // campi della codifica (progetto, gruppo, disegno…) ricavati dai nomi dei file o dal codice: una colonna ciascuno
+  const profili = project.config.profili;
+  await voci.configura(project.folder.name, campiCodifica(profili), project.config.colonne);
+  await voci.setData(vs.map(v => ({
+    ...v,
+    campi: { ...campiVoce(v.codice, v.revisioni.flatMap(r => [...r.filesCorrenti, ...r.files]).map(f => f.name), profili), ...v.campi },
+  })));
   await sped.setData([...project.state.spedizioni.values()].sort((a, b) => b.data.localeCompare(a.data)));
   updateCount();
 }
@@ -318,7 +392,7 @@ async function doImport(file: File): Promise<void> {
 async function doExport(): Promise<void> {
   if (!project) return;
   const rows = tab === 'spedizioni' ? [...project.state.voci.values()] : voci.visibleData().map(v => project!.state.voci.get(v.id)!).filter(Boolean);
-  const buf = exportWorkbook(rows.sort((a, b) => a.direzione.localeCompare(b.direzione) || a.codice.localeCompare(b.codice, 'it', { numeric: true })), project.state.spedizioni, project.config.nome);
+  const buf = exportWorkbook(rows.sort((a, b) => a.direzione.localeCompare(b.direzione) || a.codice.localeCompare(b.codice, 'it', { numeric: true })), project.state.spedizioni, project.config.nome, project.config.colonne);
   const name = `${project.config.nome.replace(/[\\/:*?"<>|]+/g, '-')}_LOD_${todayIso()}.xlsx`;
   const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   const a = h('a', { href: url, download: name });
@@ -334,7 +408,7 @@ function selectedVoci(): Voce[] {
 async function doBulkEdit(): Promise<void> {
   if (!project) return;
   const sel = selectedVoci();
-  const events = await bulkEdit(sel, project.config.stati);
+  const events = await bulkEdit(sel, project.config.stati, project.config.colonne);
   if (!events) return;
   if (!events.length) { toast('Nessuna voce cambiata: i valori erano già quelli indicati'); return; }
   await write(events, 'Modifica multipla dal sito');

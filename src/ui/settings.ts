@@ -274,6 +274,24 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
   esempi.addEventListener('input', () => { renderEditor(); renderPreview(); });
   render();
 
+  // colonne aggiunte: nome, tipo e valori modificabili; eliminarne una non cancella i valori dallo storico
+  const colonneEl = h('div', { class: 'colonne-pers' });
+  function renderColonne() {
+    clear(colonneEl);
+    if (!work.colonne.length) { colonneEl.append(h('p', { class: 'muted small' }, 'Nessuna colonna aggiunta. Si aggiungono dal pulsante «Colonne…» sopra la tabella.')); return; }
+    work.colonne.forEach((c, i) => {
+      const nome = h('input', { type: 'text', value: c.nome });
+      nome.addEventListener('input', () => { c.nome = nome.value; });
+      const tipo = h('select', {}, ...(['testo', 'data', 'elenco'] as const).map(t => h('option', { value: t, selected: c.tipo === t }, t === 'elenco' ? 'elenco di valori' : t)));
+      const valori = h('input', { type: 'text', value: c.valori.join(', '), placeholder: 'valori separati da virgola', disabled: c.tipo !== 'elenco' });
+      tipo.addEventListener('change', () => { c.tipo = tipo.value as typeof c.tipo; valori.disabled = c.tipo !== 'elenco'; });
+      valori.addEventListener('input', () => { c.valori = [...new Set(valori.value.split(',').map(x => x.trim()).filter(Boolean))]; });
+      colonneEl.append(h('div', { class: 'colonna-pers' }, nome, tipo, valori,
+        h('button', { class: 'icon', title: 'Elimina la colonna (i valori restano nello storico)', onclick: () => { work.colonne.splice(i, 1); renderColonne(); } }, '✕')));
+    });
+  }
+  renderColonne();
+
   const body = h('div', { class: 'settings' },
     datalist,
     h('section', {},
@@ -284,6 +302,10 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
       ),
       h('label', { class: 'field' }, h('span', {}, 'Percorso di rete della cartella del progetto (per mostrare e copiare i percorsi dei file)'), percorso),
       h('label', { class: 'field' }, h('span', {}, 'Stati manuali possibili, uno per riga (es. stato di approvazione del cliente, N/A)'), stati),
+    ),
+    h('section', {},
+      h('h3', {}, 'Colonne aggiunte'),
+      colonneEl,
     ),
     h('section', {},
       h('h3', {}, 'Codifica dei nomi file'),
@@ -304,6 +326,9 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
         void alertBox('Percorso di rete', 'Il percorso di rete deve iniziare con \\\\server\\cartella oppure con una lettera di unità (es. P:\\Progetti\\…).');
         return false;
       }
+      const nomi = work.colonne.map(c => c.nome.trim().toLowerCase());
+      if (nomi.some(n => !n)) { void alertBox('Colonne aggiunte', 'Ogni colonna aggiunta deve avere un nome.'); return false; }
+      if (new Set(nomi).size !== nomi.length) { void alertBox('Colonne aggiunte', 'Due colonne aggiunte hanno lo stesso nome.'); return false; }
       for (const pr of work.profili) {
         const s = pr.modo === 'schema' ? parseSchema(pr.schema ?? '') : null;
         if (s && 'errore' in s) { void alertBox('Codifica', `Lo schema della codifica «${pr.nome}» non è valido: ${s.errore}`); return false; }
@@ -322,5 +347,6 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
   work.controparte = controparte.value.trim();
   work.percorsoRete = percorso.value.trim();
   work.esempi = samples().slice(0, 50);
+  for (const c of work.colonne) { c.nome = c.nome.trim(); if (c.tipo !== 'elenco') c.valori = []; }
   return work;
 }

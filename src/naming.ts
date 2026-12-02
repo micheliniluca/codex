@@ -106,7 +106,7 @@ export function parseSchema(s: string): Schema | { errore: string } {
 const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&');
 
 /** Espressione regolare equivalente allo schema (costruita da Codex, quindi sicura). */
-export function schemaRegex(schema: Schema): RegExp {
+export function schemaRegex(schema: Schema, parti: SchemaPart[] = schema.parti): RegExp {
   // un campo variabile non può contenere i separatori usati nello schema: così "-" o "_" delimitano i campi
   const sep = new Set<string>();
   const visit = (ps: SchemaPart[]) => ps.forEach(p => {
@@ -122,7 +122,55 @@ export function schemaRegex(schema: Schema): RegExp {
   };
   const build = (ps: SchemaPart[]): string => ps.map(p =>
     p.tipo === 'testo' ? reEsc(p.testo) : p.tipo === 'campo' ? campo(p) : `(?:${build(p.parti)})?`).join('');
-  return new RegExp(`^${build(schema.parti)}$`, 'id');
+  return new RegExp(`^${build(parti)}$`, 'id');
+}
+
+const nomiCampi = (p: SchemaPart): string[] => p.tipo === 'campo' ? [p.nome] : p.tipo === 'opzionale' ? p.parti.flatMap(nomiCampi) : [];
+
+/**
+ * Campi ricavati dal solo codice del documento (es. una voce della LOD non ancora spedita): si usa la parte
+ * dello schema che va dal primo all'ultimo campo del codice. Non applicabile se in mezzo c'è la revisione.
+ */
+function campiDaCodice(codice: string, p: NamingProfile): Record<string, string> | null {
+  const schema = parseSchema(p.schema ?? '');
+  if ('errore' in schema) return null;
+  const nel = new Set(campiCodice(p, schema));
+  const idx = schema.parti.map((x, i) => (nomiCampi(x).some(n => nel.has(n)) ? i : -1)).filter(i => i >= 0);
+  if (!idx.length) return null;
+  const parti = schema.parti.slice(idx[0], idx[idx.length - 1] + 1);
+  if (parti.flatMap(nomiCampi).some(n => SEMPRE_FUORI.includes(n))) return null;
+  const m = schemaRegex(schema, parti).exec(codice);
+  if (!m?.groups) return null;
+  return Object.fromEntries(Object.entries(m.groups).filter((e): e is [string, string] => e[1] !== undefined));
+}
+
+/** Campi della codifica da mostrare come colonne (senza revisione e numero del file), nell'ordine dei profili. */
+export function campiCodifica(profili: NamingProfile[]): string[] {
+  const out: string[] = [];
+  for (const p of profili) {
+    let campi: string[] = [];
+    if (p.modo === 'schema') { const s = parseSchema(p.schema ?? ''); if (!('errore' in s)) campi = s.campi; }
+    else if (p.modo === 'separatori') campi = p.segmenti.map(s => s.campo.trim());
+    else campi = [...(p.regex ?? '').matchAll(/\(\?<([A-Za-z][A-Za-z0-9]*)>/g)].map(m => m[1]);
+    for (const c of campi) if (c && !['rev', 'parte', 'codice'].includes(c) && /^[A-Za-z][A-Za-z0-9]*$/.test(c) && !out.includes(c)) out.push(c);
+  }
+  return out;
+}
+
+/** Campi della codifica di una voce: dai suoi file riconosciuti (vale il primo valore trovato) e, per i mancanti, dal codice. */
+export function campiVoce(codice: string, nomiFile: string[], profili: NamingProfile[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const n of new Set(nomiFile)) {
+    const r = parseName(n, profili);
+    if (r.profilo) for (const [k, v] of Object.entries(r.campi)) if (!(k in out)) out[k] = v;
+  }
+  for (const p of profili) {
+    if (p.modo !== 'schema') continue;
+    const c = campiDaCodice(codice, p);
+    if (c) { for (const [k, v] of Object.entries(c)) if (!(k in out)) out[k] = v; break; }
+  }
+  delete out.parte;
+  return out;
 }
 
 /** Campi dello schema che compongono il codice del documento. */

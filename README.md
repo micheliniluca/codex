@@ -14,6 +14,10 @@ Registro dei documenti di progetto: lista documenti (LOD) in uscita e in ingress
 
 **Codifica dei nomi file** (Impostazioni): si descrive il nome con uno schema, ad esempio `{commessa}_{progetto:3}{gruppo:2}{disegno:3}-{rev}[_{parte}]` per `69042_STA50011-A`. `{nome}` è un campo di lunghezza variabile, `{nome:3}` un campo di 3 caratteri, `[ … ]` una parte facoltativa; il resto è testo fisso. Lo schema si può anche costruire da un nome di esempio, cliccando tra i caratteri per dividerlo nei campi. Si sceglie quali campi formano il codice del documento (es. senza la commessa). Per i casi particolari restano i segmenti a separatori e l'espressione regolare.
 
+**Colonne**: ogni campo della codifica (es. commessa, progetto, gruppo, disegno) ha una sua colonna, filtrabile come le altre; i valori vengono dai nomi dei file registrati o, per le voci non ancora spedite, dal codice. Con *Colonne…* si scelgono le colonne da mostrare; trascinando l'intestazione si cambia l'ordine, trascinandone il bordo la larghezza. Le scelte restano nel browser di ciascun utente, per progetto.
+
+**Colonne aggiunte**: da *Colonne…* → *Nuova colonna* si aggiunge al volo una colonna di testo, data o elenco di valori (es. Responsabile, Fase), per tutti gli utenti del progetto; in *Impostazioni* si rinomina o si elimina. I valori si inseriscono nella scheda della voce, con *Modifica…* su più voci o da Excel (colonna con lo stesso nome), e ogni cambio finisce nello storico. Una colonna con lo stesso nome di un campo della codifica permette di correggerne il valore a mano.
+
 Un documento può avere più file (es. `DOC33002-A_1.pdf` e `_2.pdf`): restano nella stessa voce e revisione e vengono esportati tutti, in ordine di nome. Se la stessa revisione viene inviata di nuovo, valgono i file dell'ultimo invio; quelli precedenti restano consultabili nella scheda.
 
 Ogni modifica è un nuovo file in `_Codex\journal`: niente viene sovrascritto, più utenti possono lavorare insieme, e lo storico di ogni voce si ricostruisce da lì. I documenti vengono solo letti.

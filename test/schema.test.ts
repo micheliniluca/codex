@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseName, parseSchema, parseWithProfile, pezziDa, schemaDaPezzi, suggestSchemaProfile, tagliAutomatici } from '../src/naming';
+import { campiCodifica, campiVoce, parseName, parseSchema, parseWithProfile, pezziDa, schemaDaPezzi, suggestSchemaProfile, tagliAutomatici } from '../src/naming';
 import type { NamingProfile } from '../src/model';
 
 const p: NamingProfile = {
@@ -80,6 +80,29 @@ describe('caratteri in più nel nome', () => {
     const r = { ...q, schema: '{commessa}_{progetto:3}{gruppo:2}{disegno:3}[{variante:1}]-{rev}[_{parte}]' };
     expect(parseWithProfile('12345_ABC10001B-A.pdf', r)).toMatchObject({ codice: 'ABC10001B', rev: 'A', campi: { variante: 'B' } });
     expect(parseWithProfile('12345_ABC10001-A.pdf', r)).toMatchObject({ codice: 'ABC10001', rev: 'A' });
+  });
+});
+
+describe('colonne della codifica', () => {
+  it('elenca i campi di tutte le codifiche, senza revisione e parte', () => {
+    const sepP: NamingProfile = { nome: 's', modo: 'separatori', separatori: '-', regex: '', segmenti: [{ campo: 'fase' }, { campo: '' }, { campo: 'rev' }] };
+    const reP: NamingProfile = { nome: 'r', modo: 'regex', separatori: '', segmenti: [], regex: '(?<codice>X\\d+)-(?<rev>\\w)(?:_(?<parte>\\d+))?(?<lotto>L\\d)?' };
+    expect(campiCodifica([p, sepP, reP])).toEqual(['commessa', 'progetto', 'gruppo', 'disegno', 'fase', 'lotto']);
+  });
+
+  it('campi dal nome del file, altrimenti dal codice', () => {
+    expect(campiVoce('ABC10001', ['12345_ABC10001-A_1.pdf'], [p])).toEqual({ commessa: '12345', progetto: 'ABC', gruppo: '10', disegno: '001' });
+    // voce della LOD senza file: solo i campi che stanno nel codice
+    expect(campiVoce('ABC10002', [], [p])).toEqual({ progetto: 'ABC', gruppo: '10', disegno: '002' });
+    expect(campiVoce('Relazione generale', ['Verbale.pdf'], [p])).toEqual({});
+    // più file, alcuni senza commessa: i campi si sommano
+    const breve: NamingProfile = { ...p, nome: 'breve', schema: '{progetto:3}{gruppo:2}{disegno:3}-{rev}' };
+    expect(campiVoce('ABC10001', ['ABC10001-A.pdf', '12345_ABC10001-A.pdf'], [breve, p])).toMatchObject({ commessa: '12345', disegno: '001' });
+  });
+
+  it('dal codice solo se la revisione non sta in mezzo', () => {
+    const q: NamingProfile = { ...p, schema: '{progetto:3}-{rev}-{disegno:3}', fuoriCodice: [] };
+    expect(campiVoce('ABC-001', [], [q])).toEqual({});
   });
 });
 

@@ -9,6 +9,7 @@ export const CODEX_DIR = '_Codex';
 
 export { safeName } from './validate';
 import { isSafeNetworkPath, safeName, safeRelPath, validateEntry } from './validate';
+import { colonneValide } from './colonne';
 
 function randomId(n = 6): string {
   const a = new Uint8Array(n);
@@ -48,7 +49,7 @@ export class Project {
     const dir = await codexDir(folder, false);
     const cfg = dir && (await readJson<ProjectConfig>(dir, 'config.json'));
     if (!dir || !cfg) throw new Error(`Nessun registro Codex nella cartella «${folder.name}»`);
-    const p = new Project(folder, dir, { ...defaultConfig(cfg.nome), ...cfg, version: 2 });
+    const p = new Project(folder, dir, { ...defaultConfig(cfg.nome), ...cfg, version: 2, colonne: colonneValide(cfg.colonne) });
     await p.refresh();
     return p;
   }
@@ -122,6 +123,20 @@ export class Project {
     await this.ensureWrite();
     this.config = cfg;
     await writeJson(this.dir, 'config.json', cfg);
+  }
+
+  /**
+   * Aggiunge una colonna personalizzata rileggendo prima la configurazione dal server,
+   * così non si perdono modifiche fatte nel frattempo da altri utenti.
+   */
+  async aggiungiColonna(crea: (esistenti: ProjectConfig['colonne']) => ProjectConfig['colonne'][number]): Promise<ProjectConfig['colonne'][number]> {
+    await this.ensureWrite();
+    const disco = await readJson<ProjectConfig>(this.dir, 'config.json');
+    const cfg: ProjectConfig = disco ? { ...defaultConfig(disco.nome), ...disco, version: 2, colonne: colonneValide(disco.colonne) } : structuredClone(this.config);
+    const c = crea(cfg.colonne);
+    cfg.colonne = [...cfg.colonne, c];
+    await this.saveConfig(cfg);
+    return c;
   }
 
   /** Scrive un nuovo file nel journal (mai sovrascritto) e aggiorna lo stato locale. */

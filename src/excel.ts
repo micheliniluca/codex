@@ -1,9 +1,9 @@
 // Import/export della LOD da/verso Excel.
 import * as XLSX from 'xlsx';
-import type { Direzione, ExcelMapping, Spedizione, Voce, VoceData } from './model';
+import type { ColonnaPersonalizzata, Direzione, ExcelMapping, Spedizione, Voce, VoceData } from './model';
 import { normCodice } from './state';
 
-export type CampoExcel = keyof ExcelMapping;
+export type CampoExcel = string;
 
 /** Campi importabili, con le intestazioni che li fanno riconoscere automaticamente. */
 export const CAMPI_EXCEL: { campo: CampoExcel; etichetta: string; parole: RegExp }[] = [
@@ -50,9 +50,9 @@ export function headers(righe: unknown[][], headerRow: number): string[] {
 }
 
 /** Proposta di mappatura dalle intestazioni (la mappatura salvata ha la precedenza se le colonne esistono). */
-export function guessMapping(hdr: string[], saved: ExcelMapping = {}): ExcelMapping {
+export function guessMapping(hdr: string[], saved: ExcelMapping = {}, colonne: ColonnaPersonalizzata[] = []): ExcelMapping {
   const m: ExcelMapping = {};
-  for (const { campo, parole } of CAMPI_EXCEL) {
+  for (const { campo, parole } of campiExcel(colonne)) {
     if (saved[campo] && hdr.includes(saved[campo]!)) { m[campo] = saved[campo]; continue; }
     const h = hdr.find(x => parole.test(x));
     if (h) m[campo] = h;
@@ -86,8 +86,15 @@ function text(v: unknown): string {
 
 export interface RecordExcel { riga: number; id?: string; fields: Partial<VoceData> }
 
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Campi importabili: quelli fissi più le colonne aggiunte (riconosciute dal loro nome). */
+export function campiExcel(colonne: ColonnaPersonalizzata[] = []): { campo: CampoExcel; etichetta: string; parole: RegExp }[] {
+  return [...CAMPI_EXCEL, ...colonne.map(c => ({ campo: 'campi.' + c.chiave, etichetta: c.nome, parole: new RegExp('^' + escRe(c.nome) + '$', 'i') }))];
+}
+
 /** Righe del foglio → record con i soli campi mappati. Le righe senza codice e senza id sono scartate. */
-export function toRecords(righe: unknown[][], headerRow: number, mapping: ExcelMapping, direzioneDefault: Direzione): RecordExcel[] {
+export function toRecords(righe: unknown[][], headerRow: number, mapping: ExcelMapping, direzioneDefault: Direzione, colonne: ColonnaPersonalizzata[] = []): RecordExcel[] {
   const hdr = headers(righe, headerRow);
   const col = (c: CampoExcel) => (mapping[c] ? hdr.indexOf(mapping[c]!) : -1);
   const out: RecordExcel[] = [];
@@ -101,6 +108,9 @@ export function toRecords(righe: unknown[][], headerRow: number, mapping: ExcelM
     if (col('codice') >= 0) f.codice = codice;
     for (const c of ['titolo', 'area', 'pacchetto', 'stato', 'note'] as const) if (col(c) >= 0) f[c] = text(get(c));
     for (const c of ['dataPrevista', 'dataConcordata'] as const) if (col(c) >= 0) f[c] = toIsoDate(get(c));
+    const campi: Record<string, string> = {};
+    for (const c of colonne) { const k = 'campi.' + c.chiave; if (col(k) >= 0) campi[c.chiave] = c.tipo === 'data' ? toIsoDate(get(k)) : text(get(k)); }
+    if (Object.keys(campi).length) f.campi = campi;
     if (col('tag') >= 0) f.tag = text(get('tag')).split(/[,;]/).map(t => t.trim()).filter(Boolean);
     if (col('direzione') >= 0) {
       const d = text(get('direzione')).toLowerCase();
@@ -134,6 +144,12 @@ export function diffRecords(records: RecordExcel[], voci: Iterable<Voce>): Diffe
     visti.add(key);
     const cambi: Partial<VoceData> = {};
     for (const [k, val] of Object.entries(rec.fields) as [keyof VoceData, unknown][]) {
+      if (k === 'campi') {
+        // colonne aggiunte: solo i valori che cambiano (per una voce nuova, solo quelli non vuoti)
+        const c = Object.fromEntries(Object.entries(val as Record<string, string>).filter(([ck, cv]) => (v ? cv !== (v.campi[ck] ?? '') : cv !== '')));
+        if (Object.keys(c).length) cambi.campi = c;
+        continue;
+      }
       const cur = v ? v[k] : undefined;
       if (!v || JSON.stringify(cur ?? '') !== JSON.stringify(val ?? '')) (cambi as Record<string, unknown>)[k] = val;
     }
@@ -146,23 +162,24 @@ export function diffRecords(records: RecordExcel[], voci: Iterable<Voce>): Diffe
 const fmtD = (s: string) => (s ? new Date(s + 'T00:00:00') : null);
 
 /** Esporta la LOD nel formato Codex (reimportabile: la colonna ID abbina le righe). */
-export function exportWorkbook(voci: Voce[], spedizioni: Map<string, Spedizione>, nomeProgetto: string): ArrayBuffer {
+export function exportWorkbook(voci: Voce[], spedizioni: Map<string, Spedizione>, nomeProgetto: string, colonne: ColonnaPersonalizzata[] = []): ArrayBuffer {
   const wb = XLSX.utils.book_new();
-  const hdr = ['ID', 'Direzione', 'Codice', 'Titolo', 'Area', 'Pacchetto', 'Data prevista', 'Data concordata', 'Stato', 'Note', 'Tag',
+  const hdr = ['ID', 'Direzione', 'Codice', 'Titolo', 'Area', 'Pacchetto', 'Data prevista', 'Data concordata', 'Stato', 'Note', 'Tag', ...colonne.map(c => c.nome),
     'Ultima rev', 'Data reale', 'Data ultima rev', 'Puntualità', 'Giorni ritardo', 'Revisioni', 'Spedizioni'];
   const rows = voci.map(v => [
     v.id, v.direzione, v.codice, v.titolo, v.area, v.pacchetto, fmtD(v.dataPrevista), fmtD(v.dataConcordata), v.stato, v.note, v.tag.join(', '),
+    ...colonne.map(c => (c.tipo === 'data' ? fmtD(v.campi[c.chiave] ?? '') : v.campi[c.chiave] ?? '')),
     v.ultimaRev, fmtD(v.dataReale), fmtD(v.dataUltimaRev), v.puntualita, v.giorniRitardo ?? '',
     v.revisioni.map(r => `${r.rev}${r.data ? ' (' + r.data.split('-').reverse().join('/') + ')' : ''}`).join(', '),
     [...new Set(v.revisioni.flatMap(r => r.spedizioni))].map(id => spedizioni.get(id)).filter(Boolean).map(s => `${s!.data} ${s!.oggetto}`).join(' | '),
   ]);
   const ws = XLSX.utils.aoa_to_sheet([hdr, ...rows], { cellDates: true, dateNF: 'dd/mm/yyyy' });
-  ws['!cols'] = [8, 9, 16, 50, 14, 22, 12, 12, 16, 50, 16, 8, 12, 12, 14, 8, 24, 60].map(w => ({ wch: w }));
+  ws['!cols'] = [8, 9, 16, 50, 14, 22, 12, 12, 16, 50, 16, ...colonne.map(() => 18), 8, 12, 12, 14, 8, 24, 60].map(w => ({ wch: w }));
   ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: hdr.length - 1 } }) };
   XLSX.utils.book_append_sheet(wb, ws, 'LOD');
   const info = XLSX.utils.aoa_to_sheet([
     [`Codex – ${nomeProgetto}`], [`Esportato il ${new Date().toLocaleString('it-IT')}`], [],
-    ['Si possono modificare le colonne da Direzione a Tag e aggiungere righe (lasciando vuoto l\'ID).'],
+    [`Si possono modificare le colonne da Direzione a ${colonne.length ? colonne[colonne.length - 1].nome : 'Tag'} e aggiungere righe (lasciando vuoto l'ID).`],
     ['Le colonne da "Ultima rev" in poi sono calcolate da Codex e vengono ignorate all\'import.'],
     ['Per aggiornare: Codex → Importa Excel → scegli questo file. Le differenze vengono mostrate prima di essere applicate.'],
   ]);

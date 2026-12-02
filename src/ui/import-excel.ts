@@ -2,7 +2,7 @@
 import type { CodexEvent, Direzione, ExcelMapping, VoceData } from '../model';
 import type { Project } from '../project';
 import { uuid } from '../project';
-import { CAMPI_EXCEL, detectHeaderRow, diffRecords, guessMapping, headers, readWorkbook, toRecords, type CampoExcel, type Differenza, type Sheet } from '../excel';
+import { campiExcel, detectHeaderRow, diffRecords, guessMapping, headers, readWorkbook, toRecords, type CampoExcel, type Differenza, type Sheet } from '../excel';
 import { add, alertBox, clear, fmtDate, h, modal } from './dom';
 
 export interface ImportResult { events: CodexEvent[]; descrizione: string; mapping: ExcelMapping }
@@ -18,6 +18,8 @@ export async function importExcel(file: File, project: Project, direzioneDefault
   let headerRow = detectHeaderRow(sheet.righe);
   let mapping: ExcelMapping = {};
   let diff: Differenza[] = [];
+  const colonne = project.config.colonne;
+  const campi = campiExcel(colonne);
 
   const selSheet = h('select', {}, ...sheets.map((s, i) => h('option', { value: String(i) }, `${s.nome} (${s.righe.length} righe)`)));
   const inHeader = h('input', { type: 'number', min: 1, value: String(headerRow + 1), class: 'narrow' });
@@ -28,7 +30,7 @@ export async function importExcel(file: File, project: Project, direzioneDefault
   function renderMapping() {
     clear(mapBox);
     const hdr = headers(sheet.righe, headerRow);
-    for (const { campo, etichetta } of CAMPI_EXCEL) {
+    for (const { campo, etichetta } of campi) {
       const sel = h('select', {}, h('option', { value: '' }, '— non importare —'), ...hdr.map(x => h('option', { value: x, selected: mapping[campo] === x }, x)));
       sel.addEventListener('change', () => { if (sel.value) mapping[campo] = sel.value; else delete mapping[campo]; renderPreview(); });
       mapBox.append(h('label', { class: 'field' }, h('span', {}, etichetta), sel));
@@ -38,7 +40,7 @@ export async function importExcel(file: File, project: Project, direzioneDefault
   function renderPreview() {
     clear(preview);
     if (!mapping.codice && !mapping.id) { preview.append(h('div', { class: 'callout warn' }, 'Indica almeno la colonna del codice.')); diff = []; return; }
-    diff = diffRecords(toRecords(sheet.righe, headerRow, mapping, selDir.value as Direzione), project.state.voci.values());
+    diff = diffRecords(toRecords(sheet.righe, headerRow, mapping, selDir.value as Direzione, colonne), project.state.voci.values());
     const nuove = diff.filter(d => !d.voce && !d.duplicata);
     const mod = diff.filter(d => d.voce && !d.duplicata && Object.keys(d.cambi).length);
     const inv = diff.filter(d => d.voce && !d.duplicata && !Object.keys(d.cambi).length);
@@ -47,9 +49,12 @@ export async function importExcel(file: File, project: Project, direzioneDefault
       h('td', { class: 'small muted' }, String(d.riga)),
       h('td', {}, d.voce ? 'modifica' : 'nuova'),
       h('td', { class: 'mono' }, d.voce?.codice ?? d.cambi.codice ?? ''),
-      h('td', { class: 'small' }, Object.entries(d.cambi).filter(([k]) => d.voce || k !== 'direzione').map(([k, v]) => {
-        const old = d.voce ? fmtVal(d.voce[k as keyof VoceData]) : '';
-        return h('div', {}, h('b', {}, CAMPI_EXCEL.find(c => c.campo === k)?.etichetta.replace(' *', '') ?? k), ': ',
+      h('td', { class: 'small' }, Object.entries(d.cambi).filter(([k]) => d.voce || k !== 'direzione').flatMap(([k, v]) =>
+        // le colonne aggiunte si mostrano una per una, col loro nome
+        k === 'campi' ? Object.entries(v as Record<string, string>).map(([ck, cv]) => ['campi.' + ck, cv, d.voce?.campi[ck] ?? ''] as const) : [[k, v, d.voce ? d.voce[k as keyof VoceData] : ''] as const],
+      ).map(([k, v, prima]) => {
+        const old = d.voce ? fmtVal(prima) : '';
+        return h('div', {}, h('b', {}, campi.find(c => c.campo === k)?.etichetta.replace(' *', '') ?? k), ': ',
           d.voce ? h('span', { class: 'old' }, old || '—') : null, d.voce ? ' → ' : null, h('span', { class: 'new' }, fmtVal(v) || '—'));
       })),
     ));
@@ -66,7 +71,7 @@ export async function importExcel(file: File, project: Project, direzioneDefault
     sheet = sheets[Number(selSheet.value)];
     if (auto) { headerRow = detectHeaderRow(sheet.righe); inHeader.value = String(headerRow + 1); }
     else headerRow = Math.max(0, Number(inHeader.value) - 1);
-    mapping = guessMapping(headers(sheet.righe, headerRow), project.config.mappaturaExcel);
+    mapping = guessMapping(headers(sheet.righe, headerRow), project.config.mappaturaExcel, colonne);
     renderMapping();
     renderPreview();
   }

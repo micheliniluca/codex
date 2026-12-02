@@ -1,9 +1,9 @@
 // Modifica multipla: applica gli stessi cambiamenti a tutte le voci selezionate.
-import type { CodexEvent, Voce, VoceData } from '../model';
+import type { CodexEvent, ColonnaPersonalizzata, Voce, VoceData } from '../model';
 import { alertBox, h, modal } from './dom';
 
 /** Restituisce gli eventi (una modifica per voce, solo se cambia qualcosa) o null se annullato. */
-export async function bulkEdit(voci: Voce[], stati: string[]): Promise<CodexEvent[] | null> {
+export async function bulkEdit(voci: Voce[], stati: string[], colonne: ColonnaPersonalizzata[] = []): Promise<CodexEvent[] | null> {
   const row = (label: string, input: HTMLElement, extra?: HTMLElement) => {
     const chk = h('input', { type: 'checkbox' });
     input.addEventListener('input', () => { chk.checked = true; });
@@ -25,15 +25,22 @@ export async function bulkEdit(voci: Voce[], stati: string[]): Promise<CodexEven
     stato: row('Stato', stato), note: row('Note', note, noteModo),
     tagAdd: row('Aggiungi tag', tagAdd), tagDel: row('Togli tag', tagDel),
   };
+  const extra = colonne.map(c => {
+    const el = c.tipo === 'data' ? h('input', { type: 'date' })
+      : c.tipo === 'elenco' ? h('select', {}, ...['', ...c.valori].map(x => h('option', { value: x }, x || '— (nessuno)')))
+        : h('input', { type: 'text' });
+    return { c, el, r: row(c.nome, el) };
+  });
   const body = h('div', { class: 'bulk-edit' },
-    h('p', { class: 'hint' }, `Le modifiche spuntate vengono applicate a tutte le ${voci.length} voci selezionate e registrate nello storico di ognuna. Una data lasciata vuota la cancella.`),
+    h('p', { class: 'hint' }, `Le modifiche spuntate vengono applicate a tutte le ${voci.length} voci selezionate e registrate nello storico di ognuna. Una data o un valore lasciati vuoti li cancellano.`),
     ...Object.values(r).map(x => x.el),
+    ...extra.map(x => x.r.el),
   );
   const ok = await modal({
     title: `Modifica ${voci.length} voci`, body, cancelValue: false,
     buttons: [{ label: 'Annulla', value: false }, { label: 'Applica', value: true, primary: true }],
     onBeforeClose: () => {
-      if (!Object.values(r).some(x => x.chk.checked)) { void alertBox('Modifica multipla', 'Spunta almeno un campo da modificare.'); return false; }
+      if (![...Object.values(r), ...extra.map(x => x.r)].some(x => x.chk.checked)) { void alertBox('Modifica multipla', 'Spunta almeno un campo da modificare.'); return false; }
       return true;
     },
   });
@@ -53,7 +60,9 @@ export async function bulkEdit(voci: Voce[], stati: string[]): Promise<CodexEven
       const del = new Set(split(r.tagDel.chk.checked ? tagDel.value : '').map(t => t.toLowerCase()));
       f.tag = [...new Set([...v.tag, ...(r.tagAdd.chk.checked ? split(tagAdd.value) : [])])].filter(t => !del.has(t.toLowerCase()));
     }
-    const changed = Object.fromEntries(Object.entries(f).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(v[k as keyof VoceData])));
+    const changed: Partial<VoceData> = Object.fromEntries(Object.entries(f).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(v[k as keyof VoceData])));
+    const campi = Object.fromEntries(extra.filter(x => x.r.chk.checked).map(x => [x.c.chiave, x.el.value.trim()]).filter(([k, x]) => x !== (v.campi[k] ?? '')));
+    if (Object.keys(campi).length) changed.campi = campi;
     if (Object.keys(changed).length) events.push({ type: 'voce', id: v.id, fields: changed });
   }
   return events;

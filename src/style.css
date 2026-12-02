@@ -154,6 +154,12 @@ td.warn { color: var(--warn); }
 .seg { display: grid; grid-template-columns: 130px 180px auto; gap: 6px; align-items: center; }
 .seg code { background: #f3f4f6; padding: 3px 6px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; }
 .naming-preview > p { margin: 4px 0; font-weight: 600; font-size: 13px; }
+.nuova-colonna { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.nuova-colonna h4 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+.nuova-colonna .row.wrap { flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.colonne-pers { display: flex; flex-direction: column; gap: 6px; }
+.colonna-pers { display: grid; grid-template-columns: 1fr 140px 2fr auto; gap: 6px; align-items: center; }
+.colonne-lista { display: grid; grid-template-columns: repeat(2, minmax(160px, 1fr)); gap: 6px 18px; margin: 8px 0 12px; }
 .schema-info { margin: 0 0 8px; font-size: 13px; }
 .schema-info .row.wrap { flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .schema-info p.warn { color: var(--warn); margin: 0; }

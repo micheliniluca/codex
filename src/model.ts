@@ -141,7 +141,18 @@ export interface NamingProfile {
 }
 
 /** Associazione colonne Excel → campi Codex, ricordata per progetto. */
-export type ExcelMapping = Partial<Record<keyof VoceData | 'id', string>>;
+/** Chiavi: i campi di VoceData, "id" e "campi.<chiave>" per le colonne personalizzate. */
+export type ExcelMapping = Partial<Record<string, string>>;
+
+/** Colonna aggiunta dagli utenti: il valore sta in voce.campi[chiave]. */
+export interface ColonnaPersonalizzata {
+  /** Chiave interna (minuscole e cifre); se coincide con un campo della codifica, il valore scritto a mano prevale. */
+  chiave: string;
+  nome: string;
+  tipo: 'testo' | 'data' | 'elenco';
+  /** Solo per il tipo "elenco": valori proposti. */
+  valori: string[];
+}
 
 export interface ProjectConfig {
   version: 2;
@@ -153,12 +164,13 @@ export interface ProjectConfig {
   esempi: string[];
   controparte: string;
   mappaturaExcel: ExcelMapping;
+  colonne: ColonnaPersonalizzata[];
 }
 
 export function defaultConfig(nome: string): ProjectConfig {
   return {
     version: 2, nome, percorsoRete: '', controparte: '',
     stati: ['', 'N/A', 'Approvato', 'Approvato con commenti', 'Respinto'],
-    profili: [], esempi: [], mappaturaExcel: {},
+    profili: [], esempi: [], mappaturaExcel: {}, colonne: [],
   };
 }

@@ -55,6 +55,17 @@ function apply(s: State, ev: CodexEvent, e: JournalEntry): void {
       if (!v) { v = nuovaVoce(ev.id); s.voci.set(ev.id, v); }
       const cambi: string[] = [];
       for (const [k, val] of Object.entries(ev.fields) as [keyof VoceData, unknown][]) {
+        if (k === 'campi') {
+          // campi aggiuntivi: si aggiornano solo le chiavi indicate (valore vuoto = cancellato),
+          // così due utenti che modificano colonne diverse non si sovrascrivono
+          for (const [ck, cv] of Object.entries((val ?? {}) as Record<string, string>)) {
+            const prima = v.campi[ck] ?? '';
+            if (prima === cv) continue;
+            if (!nuova) cambi.push(`${ck}: ${prima || '—'} → ${cv || '—'}`);
+            if (cv) v.campi[ck] = cv; else delete v.campi[ck];
+          }
+          continue;
+        }
         if (val === undefined || same(v[k], val)) continue;
         if (!nuova) cambi.push(`${ETICHETTE[k] ?? k}: ${fmt(v[k])} → ${fmt(val)}`);
         (v as unknown as Record<string, unknown>)[k] = structuredClone(val);
