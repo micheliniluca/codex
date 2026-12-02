@@ -114,11 +114,14 @@ export function schemaRegex(schema: Schema): RegExp {
     else if (p.tipo === 'opzionale') visit(p.parti);
   });
   visit(schema.parti);
-  const variabile = sep.size ? `[^${escapeClass([...sep].join(''))}]+?` : '.+?';
+  // un campo non contiene mai separatori, spazi o parentesi: così " (1)" o "_firmato" non finiscono dentro la revisione
+  const car = `[^${escapeClass([...sep].join(''))}\\s()\\[\\]{}]`;
+  const campo = (p: Extract<SchemaPart, { tipo: 'campo' }>) => {
+    const c = p.nome === 'parte' ? '\\d' : car; // la parte è il numero del file: _1, _2…
+    return `(?<${p.nome}>${c}${p.lunghezza ? `{${p.lunghezza}}` : '+?'})`;
+  };
   const build = (ps: SchemaPart[]): string => ps.map(p =>
-    p.tipo === 'testo' ? reEsc(p.testo)
-      : p.tipo === 'campo' ? `(?<${p.nome}>${p.lunghezza ? `${sep.size ? `[^${escapeClass([...sep].join(''))}]` : '.'}{${p.lunghezza}}` : variabile})`
-        : `(?:${build(p.parti)})?`).join('');
+    p.tipo === 'testo' ? reEsc(p.testo) : p.tipo === 'campo' ? campo(p) : `(?:${build(p.parti)})?`).join('');
   return new RegExp(`^${build(schema.parti)}$`, 'id');
 }
 
@@ -138,12 +141,17 @@ function parseSchemaName(base: string, p: NamingProfile): ParsedName | null {
   if (!rev) return null;
   const campi: Record<string, string> = {};
   for (const c of schema.campi) if (c !== 'rev' && m.groups[c] !== undefined) campi[c] = m.groups[c];
-  // il codice va dal primo all'ultimo campo del codice, compresi i separatori in mezzo
-  const spans = campiCodice(p, schema).map(c => m.indices?.groups?.[c]).filter((x): x is [number, number] => !!x);
-  const codice = spans.length
-    ? base.slice(Math.min(...spans.map(s => s[0])), Math.max(...spans.map(s => s[1])))
-    : base;
-  return { profilo: p.nome, codice, rev, campi };
+  // codice: i campi del codice nell'ordine del nome, ognuno con il separatore che lo precede nel nome
+  const nelCodice = new Set(campiCodice(p, schema));
+  let codice = '';
+  let fine = -1;
+  for (const c of schema.campi) {
+    const span = m.indices?.groups?.[c];
+    if (!span) continue;
+    if (nelCodice.has(c)) codice += (codice && fine >= 0 ? base.slice(fine, span[0]) : '') + base.slice(span[0], span[1]);
+    fine = span[1];
+  }
+  return { profilo: p.nome, codice: codice || base, rev, campi };
 }
 
 /** Applica un singolo profilo; null se il nome non corrisponde. */

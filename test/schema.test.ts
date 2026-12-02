@@ -50,6 +50,39 @@ describe('codifica a schema', () => {
   });
 });
 
+describe('caratteri in più nel nome', () => {
+  const q: NamingProfile = { ...p, schema: '{commessa}_{progetto:3}{gruppo:2}{disegno:3}-{rev}[_{parte}]' };
+
+  it('la parte è solo un numero: aggiunte non previste non vengono scambiate per la parte', () => {
+    expect(parseWithProfile('12345_ABC10001-A_1.pdf', q)).toMatchObject({ codice: 'ABC10001', rev: 'A', campi: { parte: '1' } });
+    expect(parseWithProfile('12345_ABC10001-A_firmato.pdf', q)).toBeNull();
+  });
+
+  it('spazi e parentesi non finiscono nella revisione (copie di Windows)', () => {
+    expect(parseWithProfile('12345_ABC10001-A (1).pdf', q)).toBeNull();
+    expect(parseWithProfile('12345_ABC10001-A - Copia.pdf', q)).toBeNull();
+  });
+
+  it('aggiunte dichiarate nello schema sono riconosciute senza sporcare il codice', () => {
+    const r = { ...q, schema: q.schema + '[_{nota}]', fuoriCodice: ['commessa', 'nota'] };
+    expect(parseWithProfile('12345_ABC10001-A_firmato.pdf', r)).toMatchObject({ codice: 'ABC10001', rev: 'A', campi: { nota: 'firmato' } });
+    expect(parseWithProfile('12345_ABC10001-A_2_firmato.pdf', r)).toMatchObject({ codice: 'ABC10001', rev: 'A', campi: { parte: '2', nota: 'firmato' } });
+    const copia = { ...q, schema: q.schema + '[ ({copia})]', fuoriCodice: ['commessa', 'copia'] };
+    expect(parseWithProfile('12345_ABC10001-A (1).pdf', copia)).toMatchObject({ codice: 'ABC10001', rev: 'A' });
+  });
+
+  it('campo nel codice dopo la revisione: il codice salta la revisione', () => {
+    const r = { ...q, schema: q.schema + '[_{nota}]' };
+    expect(parseWithProfile('12345_ABC10001-A_1_X2.pdf', r)!.codice).toBe('ABC10001_X2');
+  });
+
+  it('variante facoltativa', () => {
+    const r = { ...q, schema: '{commessa}_{progetto:3}{gruppo:2}{disegno:3}[{variante:1}]-{rev}[_{parte}]' };
+    expect(parseWithProfile('12345_ABC10001B-A.pdf', r)).toMatchObject({ codice: 'ABC10001B', rev: 'A', campi: { variante: 'B' } });
+    expect(parseWithProfile('12345_ABC10001-A.pdf', r)).toMatchObject({ codice: 'ABC10001', rev: 'A' });
+  });
+});
+
 describe('costruttore dello schema da un esempio', () => {
   it('taglia ai separatori e tra lettere e cifre', () => {
     const es = '69042_STA50011-A';
