@@ -129,11 +129,15 @@ export interface NamingSegment { campo: string }
 
 export interface NamingProfile {
   nome: string;
-  modo: 'separatori' | 'regex';
+  modo: 'schema' | 'separatori' | 'regex';
   separatori: string;
   segmenti: NamingSegment[];
   /** Gruppi nominati: rev (obbligatorio), codice (facoltativo), gli altri diventano campi. */
   regex: string;
+  /** Modo schema, es. "{commessa}_{progetto:3}{gruppo:2}{disegno:3}-{rev}[_{parte}]". */
+  schema?: string;
+  /** Modo schema: campi esclusi dal codice del documento (rev e parte lo sono sempre). */
+  fuoriCodice?: string[];
 }
 
 /** Associazione colonne Excel → campi Codex, ricordata per progetto. */

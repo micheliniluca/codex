@@ -154,6 +154,25 @@ td.warn { color: var(--warn); }
 .seg { display: grid; grid-template-columns: 130px 180px auto; gap: 6px; align-items: center; }
 .seg code { background: #f3f4f6; padding: 3px 6px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; }
 .naming-preview > p { margin: 4px 0; font-weight: 600; font-size: 13px; }
+.schema-info { margin: 0 0 8px; font-size: 13px; }
+.schema-info .row.wrap { flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.schema-info p.warn { color: var(--warn); margin: 0; }
+label.check { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; white-space: nowrap; }
+.builder { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; background: #fafbfc; }
+.builder h4 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+.cutter { display: flex; flex-wrap: wrap; align-items: stretch; font-size: 18px; margin: 6px 0 10px; user-select: none; }
+.cutter .pz { display: inline-flex; align-items: stretch; border-radius: 4px; padding: 2px 3px; }
+.cutter .pz.campo { background: #e3ebfa; color: var(--accent); }
+.cutter .pz.campo.rev { background: #fbeccb; color: #7a5300; }
+.cutter .pz.sep { background: #eceef1; color: var(--muted); }
+.cutter .ch { padding: 0 1px; }
+.cutter .gap { width: 7px; cursor: pointer; border-radius: 2px; }
+.cutter .gap:hover { background: var(--accent-2); opacity: .35; }
+.cutter .gap.on { width: 9px; background: linear-gradient(var(--accent-2), var(--accent-2)) center / 2px 100% no-repeat; }
+.cutter .gap.on:hover { background: linear-gradient(var(--err), var(--err)) center / 2px 100% no-repeat; opacity: 1; }
+.pezzi { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.pezzo { display: grid; grid-template-columns: 90px 110px 140px auto; gap: 6px; align-items: center; }
+.pezzo code { background: #f3f4f6; padding: 3px 6px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; }
 
 /* notifiche */
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translate(-50%, 30px); opacity: 0; transition: .2s; background: #24303f; color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 100; max-width: 80vw; pointer-events: none; }

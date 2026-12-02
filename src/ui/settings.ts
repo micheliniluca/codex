@@ -1,10 +1,23 @@
 // Impostazioni progetto: nome, stati e codifica dei nomi file con anteprima dal vivo.
 import type { NamingProfile, ProjectConfig } from '../model';
-import { baseName, parseName, parseWithProfile, regexSicura, splitSegments, suggestProfile } from '../naming';
+import {
+  baseName, campiCodice, parseName, parseSchema, parseWithProfile, pezziDa, regexSicura, schemaDaPezzi, splitSegments,
+  suggestProfile, suggestSchemaProfile, tagliAutomatici, type Pezzo,
+} from '../naming';
 import { isSafeNetworkPath } from '../validate';
 import { alertBox, clear, h, modal } from './dom';
 
-const CAMPI_SUGGERITI = ['commessa', 'fase', 'edificio', 'disciplina', 'tipo', 'livello', 'progressivo', 'rev'];
+const CAMPI_SUGGERITI = ['commessa', 'progetto', 'fase', 'edificio', 'gruppo', 'disciplina', 'tipo', 'livello', 'disegno', 'progressivo', 'rev', 'parte'];
+
+/** Stato del costruttore "da un esempio" di una codifica a schema (vive solo finché la finestra è aperta). */
+interface Costruttore { esempio: string; tagli: number[]; pezzi: Pezzo[]; parte: boolean }
+
+/** Campi (esclusa la revisione) da mostrare come colonne nell'anteprima. */
+function campiProfilo(p: NamingProfile): string[] {
+  if (p.modo === 'separatori') return p.segmenti.map(s => s.campo).filter(c => c && c !== 'rev');
+  if (p.modo === 'schema') { const s = parseSchema(p.schema ?? ''); return 'errore' in s ? [] : s.campi.filter(c => c !== 'rev'); }
+  return [];
+}
 
 /** Apre l'editor; restituisce la nuova configurazione o null se annullato. */
 export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectConfig | null> {
@@ -37,8 +50,8 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
     work.profili.forEach((p, i) => tabs.append(h('button', { class: 'tab' + (i === sel ? ' active' : ''), onclick: () => { sel = i; render(); } }, p.nome || `Codifica ${i + 1}`)));
     tabs.append(h('button', {
       class: 'tab add', title: 'Aggiungi una codifica alternativa', onclick: () => {
-        const first = samples().find(s => !parseName(s, work.profili).profilo) ?? samples()[0] ?? 'COMM-DIS-TIPO-001_R00';
-        work.profili.push({ ...suggestProfile(first), nome: `Codifica ${work.profili.length + 1}` });
+        const first = samples().find(s => !parseName(s, work.profili).profilo) ?? samples()[0] ?? '12345_ABC10001-A';
+        work.profili.push(suggestSchemaProfile(first, `Codifica ${work.profili.length + 1}`));
         sel = work.profili.length - 1;
         render();
       },
@@ -76,17 +89,24 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
     const regex = h('textarea', { rows: 2, class: 'mono' }, p.regex);
     regex.addEventListener('input', () => { p.regex = regex.value; renderPreview(); });
 
-    const modoSep = h('input', { type: 'radio', name: 'modo', checked: p.modo === 'separatori', onchange: () => { p.modo = 'separatori'; render(); } });
-    const modoRe = h('input', { type: 'radio', name: 'modo', checked: p.modo === 'regex', onchange: () => { p.modo = 'regex'; render(); } });
+    const modo = (m: NamingProfile['modo'], label: string) => h('label', { class: 'radio' },
+      h('input', {
+        type: 'radio', name: 'modo', checked: p.modo === m, onchange: () => {
+          if (m === 'schema' && !p.schema) { const s = suggestSchemaProfile(sample || '12345_ABC10001-A'); p.schema = s.schema; p.fuoriCodice = s.fuoriCodice; }
+          p.modo = m; render();
+        },
+      }), label);
 
     editor.append(
       h('div', { class: 'row' },
         h('label', { class: 'field grow' }, h('span', {}, 'Nome codifica'), nomeP),
         h('div', { class: 'field' }, h('span', {}, 'Modo'), h('div', { class: 'row' },
-          h('label', { class: 'radio' }, modoSep, 'Segmenti'), h('label', { class: 'radio' }, modoRe, 'Espressione regolare'))),
+          modo('schema', 'Schema'), modo('separatori', 'Segmenti'), modo('regex', 'Espressione regolare'))),
       ),
     );
-    if (p.modo === 'separatori') {
+    if (p.modo === 'schema') {
+      editor.append(...schemaEditor(p, baseName(sample)));
+    } else if (p.modo === 'separatori') {
       editor.append(
         h('div', { class: 'row' },
           h('label', { class: 'field' }, h('span', {}, 'Separatori'), sep),
@@ -104,11 +124,131 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
     editor.append(h('div', { class: 'row end' }, h('button', { class: 'danger small', onclick: () => { work.profili.splice(sel, 1); sel = Math.max(0, sel - 1); render(); } }, 'Elimina codifica')));
   }
 
+  const costruttori = new Map<NamingProfile, Costruttore>();
+
+  /** Editor della codifica a schema: testo dello schema, campi del codice e costruttore da un esempio. */
+  function schemaEditor(p: NamingProfile, sample: string): HTMLElement[] {
+    const schemaInp = h('input', { type: 'text', class: 'mono', value: p.schema ?? '', spellcheck: false });
+    const info = h('div', { class: 'schema-info' });
+
+    function renderInfo() {
+      clear(info);
+      const s = parseSchema(p.schema ?? '');
+      if ('errore' in s) { info.append(h('p', { class: 'warn' }, '⚠ ' + s.errore)); return; }
+      const opzionali = s.campi.filter(c => c !== 'rev' && c !== 'parte');
+      const nelCodice = new Set(campiCodice(p, s));
+      info.append(h('div', { class: 'row wrap' },
+        h('span', { class: 'muted' }, 'Il codice del documento è formato da:'),
+        ...opzionali.map(c => {
+          const cb = h('input', { type: 'checkbox', checked: nelCodice.has(c) });
+          cb.addEventListener('change', () => {
+            const fuori = new Set(p.fuoriCodice ?? []);
+            if (cb.checked) fuori.delete(c); else fuori.add(c);
+            p.fuoriCodice = [...fuori];
+            renderPreview();
+          });
+          return h('label', { class: 'check' }, cb, c);
+        }),
+      ));
+    }
+    schemaInp.addEventListener('input', () => { p.schema = schemaInp.value; renderInfo(); renderPreview(); });
+    renderInfo();
+
+    // costruttore: l'esempio diviso in pezzi, si clicca tra due caratteri per tagliare o unire
+    let st = costruttori.get(p);
+    if (!st || (sample && st.esempio !== sample && !st.pezzi.length)) {
+      const es = sample || '12345_ABC10001-A';
+      st = { esempio: es, tagli: tagliAutomatici(es), pezzi: [], parte: /\[_\{parte\}\]/.test(p.schema ?? '') || !p.schema };
+      st.pezzi = pezziDa(es, st.tagli);
+      costruttori.set(p, st);
+    }
+    const c = st;
+    const cutter = h('div', { class: 'cutter mono', title: 'Clicca tra due caratteri per dividere o unire' });
+    const pezziEl = h('div', { class: 'pezzi' });
+
+    const applica = () => {
+      p.schema = schemaDaPezzi(c.pezzi, c.parte);
+      schemaInp.value = p.schema;
+      renderInfo();
+      renderPreview();
+    };
+
+    function renderCostruttore() {
+      clear(cutter);
+      c.pezzi = pezziDa(c.esempio, c.tagli, c.pezzi);
+      let k = 0;
+      for (const pz of c.pezzi) {
+        const blocco = h('span', { class: 'pz ' + (pz.tipo === 'campo' ? 'campo' : 'sep') + (pz.nome === 'rev' ? ' rev' : '') });
+        for (let i = 0; i < pz.testo.length; i++) {
+          const pos = pz.da + i;
+          if (pos > 0 && i > 0) blocco.append(gap(pos, false));
+          blocco.append(h('span', { class: 'ch' }, pz.testo[i]));
+        }
+        if (k++ > 0) cutter.append(gap(pz.da, true));
+        cutter.append(blocco);
+      }
+      clear(pezziEl);
+      for (const pz of c.pezzi) {
+        const tipo = h('select', {}, h('option', { value: 'campo', selected: pz.tipo === 'campo' }, 'campo'), h('option', { value: 'separatore', selected: pz.tipo === 'separatore' }, 'testo fisso'));
+        tipo.addEventListener('change', () => { pz.tipo = tipo.value as Pezzo['tipo']; if (pz.tipo === 'campo' && !pz.nome) pz.nome = 'campo'; renderCostruttore(); applica(); });
+        const riga = h('div', { class: 'pezzo' }, h('code', {}, pz.testo), tipo);
+        if (pz.tipo === 'campo') {
+          const nome = h('input', { type: 'text', list: 'campi-suggeriti', value: pz.nome });
+          nome.addEventListener('input', () => {
+            pz.nome = nome.value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+            cutter.querySelectorAll('.pz')[c.pezzi.indexOf(pz)]?.classList.toggle('rev', pz.nome === 'rev');
+            applica();
+          });
+          const fissa = h('input', { type: 'checkbox', checked: pz.fissa });
+          fissa.addEventListener('change', () => { pz.fissa = fissa.checked; applica(); });
+          riga.append(nome, h('label', { class: 'check', title: 'Utile quando il campo non è separato dal successivo, es. STA50011' }, fissa, `sempre ${pz.testo.length} ${pz.testo.length === 1 ? 'carattere' : 'caratteri'}`));
+        }
+        pezziEl.append(riga);
+      }
+    }
+    function gap(pos: number, attivo: boolean): HTMLElement {
+      return h('span', {
+        class: 'gap' + (attivo ? ' on' : ''), title: attivo ? 'Unisci' : 'Dividi qui',
+        onclick: () => {
+          c.tagli = attivo ? c.tagli.filter(t => t !== pos) : [...c.tagli, pos];
+          renderCostruttore();
+          applica();
+        },
+      });
+    }
+
+    const esempioInp = h('input', { type: 'text', class: 'mono', value: c.esempio, spellcheck: false });
+    esempioInp.addEventListener('change', () => {
+      c.esempio = baseName(esempioInp.value.trim()) || c.esempio;
+      c.tagli = tagliAutomatici(c.esempio);
+      c.pezzi = [];
+      renderCostruttore();
+      applica();
+    });
+    const parte = h('input', { type: 'checkbox', checked: c.parte });
+    parte.addEventListener('change', () => { c.parte = parte.checked; applica(); });
+    renderCostruttore();
+
+    return [
+      h('label', { class: 'field' }, h('span', {}, 'Schema del nome (senza estensione)'), schemaInp),
+      h('p', { class: 'hint' }, '{nome} campo di lunghezza variabile · {nome:3} campo di 3 caratteri · [ … ] parte facoltativa · il resto è testo fisso (separatori). {rev} è la revisione (obbligatoria), {parte} il numero del file per i documenti in più file.'),
+      info,
+      h('div', { class: 'builder' },
+        h('h4', {}, 'Costruisci da un esempio'),
+        h('label', { class: 'field' }, h('span', {}, 'Nome di esempio'), esempioInp),
+        h('p', { class: 'hint' }, 'Clicca tra due caratteri per dividere un pezzo, sul trattino verticale per unirlo al precedente. Poi dai un nome a ogni campo.'),
+        cutter,
+        pezziEl,
+        h('label', { class: 'check' }, parte, 'Il nome può finire con _1, _2… (documento in più file)'),
+      ),
+    ];
+  }
+
   function renderPreview() {
     clear(preview);
     const list = samples();
     if (!list.length) { preview.append(h('p', { class: 'muted' }, 'Aggiungi degli esempi per vedere come vengono interpretati.')); return; }
-    const campiNomi = [...new Set(work.profili.flatMap(p => p.modo === 'separatori' ? p.segmenti.map(s => s.campo).filter(c => c && c !== 'rev') : []))];
+    const campiNomi = [...new Set(work.profili.flatMap(campiProfilo))];
     const rows = list.map(s => {
       const r = parseName(s, work.profili);
       const ok = !!r.profilo;
@@ -163,6 +303,10 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
       if (v && !isSafeNetworkPath(v)) {
         void alertBox('Percorso di rete', 'Il percorso di rete deve iniziare con \\\\server\\cartella oppure con una lettera di unità (es. P:\\Progetti\\…).');
         return false;
+      }
+      for (const pr of work.profili) {
+        const s = pr.modo === 'schema' ? parseSchema(pr.schema ?? '') : null;
+        if (s && 'errore' in s) { void alertBox('Codifica', `Lo schema della codifica «${pr.nome}» non è valido: ${s.errore}`); return false; }
       }
       const bad = work.profili.find(pr => pr.modo === 'regex' && !regexSicura(pr.regex));
       if (bad) {

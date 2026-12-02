@@ -12,6 +12,8 @@ Registro dei documenti di progetto: lista documenti (LOD) in uscita e in ingress
 4. **Modifica** i dati dal sito (scheda della voce, oppure *Modifica…* su più voci selezionate), oppure con *Esporta Excel* → modifica → *Importa Excel* (le righe vengono abbinate tramite la colonna ID).
 5. **Esporta i documenti** delle voci selezionate in ultima revisione: *zip* (PDF + nativi o solo PDF, con elenco Excel) oppure *binder PDF* (indice con numeri di pagina e segnalibri), nell'ordine della tabella.
 
+**Codifica dei nomi file** (Impostazioni): si descrive il nome con uno schema, ad esempio `{commessa}_{progetto:3}{gruppo:2}{disegno:3}-{rev}[_{parte}]` per `69042_STA50011-A`. `{nome}` è un campo di lunghezza variabile, `{nome:3}` un campo di 3 caratteri, `[ … ]` una parte facoltativa; il resto è testo fisso. Lo schema si può anche costruire da un nome di esempio, cliccando tra i caratteri per dividerlo nei campi. Si sceglie quali campi formano il codice del documento (es. senza la commessa). Per i casi particolari restano i segmenti a separatori e l'espressione regolare.
+
 Un documento può avere più file (es. `DOC33002-A_1.pdf` e `_2.pdf`): restano nella stessa voce e revisione e vengono esportati tutti, in ordine di nome. Se la stessa revisione viene inviata di nuovo, valgono i file dell'ultimo invio; quelli precedenti restano consultabili nella scheda.
 
 Ogni modifica è un nuovo file in `_Codex\journal`: niente viene sovrascritto, più utenti possono lavorare insieme, e lo storico di ogni voce si ricostruisce da lì. I documenti vengono solo letti.
