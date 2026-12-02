@@ -18,6 +18,8 @@
     "xlsx": "file:vendor/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@emnapi/core": "2.0.0-beta.2",
+    "@emnapi/runtime": "2.0.0-beta.2",
     "@types/node": "^24.19.4",
     "@types/tabulator-tables": "^6.3.6",
     "@types/wicg-file-system-access": "^2023.10.6",
