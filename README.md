@@ -25,6 +25,8 @@ Ogni modifica è un nuovo file in `_Codex\journal`: niente viene sovrascritto, p
 | `npm test` | test unitari |
 | `npm run build` | crea `dist/index.html`, un unico file da pubblicare su un hosting statico https |
 
+SheetJS (`xlsx`) non è sul registro npm: il pacchetto ufficiale è in `vendor/`, con l'impronta verificata nel `package-lock.json`, così installazione e pubblicazione non dipendono da `cdn.sheetjs.com`.
+
 Il codice principale è in `src/state.ts` (ricostruzione dal journal, puntualità), `src/shipment.ts` (cartelle di spedizione) ed `src/excel.ts` (import/export).
 
 I dati di progetto (documenti, LOD, cartelle `_Codex`) non vanno mai nel repository: `.gitignore` esclude gli esempi, `progetto-prova/` e la cartella `local/` con script e test sui file reali.
