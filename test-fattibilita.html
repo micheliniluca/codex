@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test fattibilità Codex</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d232b; --mut:#5d6773; --ok:#1a7f37; --ko:#c62828; --wa:#a15c00; --line:#dde1e6; --acc:#2f5fd0; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width:960px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.sub { color:var(--mut); margin:0 0 18px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:12px; }
+  h2 { font-size:15px; margin:0 0 8px; display:flex; gap:8px; align-items:center; }
+  .badge { font-size:12px; padding:1px 8px; border-radius:10px; background:#eceff3; color:var(--mut); font-weight:600; }
+  .badge.ok { background:#e3f4e8; color:var(--ok); } .badge.ko { background:#fdecec; color:var(--ko); } .badge.wa { background:#fff3e0; color:var(--wa); }
+  button { font:inherit; padding:6px 12px; border-radius:6px; border:1px solid var(--acc); background:var(--acc); color:#fff; cursor:pointer; }
+  button.sec { background:#fff; color:var(--acc); }
+  button:disabled { opacity:.45; cursor:default; }
+  input[type=text] { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; width:min(520px,100%); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .log { font:12px/1.5 Consolas, monospace; color:var(--mut); white-space:pre-wrap; margin-top:6px; }
+  #drop { border:2px dashed var(--line); border-radius:8px; padding:26px; text-align:center; color:var(--mut); }
+  #drop.over { border-color:var(--acc); background:#eef3ff; }
+  table { border-collapse:collapse; width:100%; font-size:13px; margin-top:8px; }
+  td, th { border-bottom:1px solid var(--line); padding:4px 6px; text-align:left; vertical-align:top; word-break:break-all; }
+  iframe { width:100%; height:520px; border:1px solid var(--line); border-radius:6px; margin-top:8px; display:none; }
+  #report { width:100%; height:180px; font:12px Consolas, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Codex – test di fattibilità</h1>
+  <p class="sub">Aprire questo file <b>dalla cartella del server</b> con <b>Chrome</b> ed eseguire i passi in ordine. In fondo trovi il riepilogo da copiare.</p>
+
+  <section>
+    <h2>1. Ambiente <span class="badge" id="b1">…</span></h2>
+    <div class="log" id="l1"></div>
+  </section>
+
+  <section>
+    <h2>2. Collegamento cartella del server <span class="badge" id="b2">da fare</span></h2>
+    <div class="row">
+      <button id="pick">Collega cartella radice…</button>
+      <button id="restore" class="sec">Riprendi collegamento salvato</button>
+    </div>
+    <div class="log" id="l2">Scegli la cartella più alta dello share (quella che contiene tutte le commesse).
+Dopo il primo collegamento: chiudi Chrome, riaprilo e usa "Riprendi collegamento salvato".</div>
+  </section>
+
+  <section>
+    <h2>3. Scrittura e lettura sul server <span class="badge" id="b3">da fare</span></h2>
+    <div class="row"><button id="rw" disabled>Prova scrittura/lettura</button></div>
+    <div class="log" id="l3">Crea un file in &lt;radice&gt;\_DMS_test\, lo rilegge, lo elenca, poi lo cancella.</div>
+  </section>
+
+  <section>
+    <h2>4. Trascinamento e percorso sul server <span class="badge" id="b4">da fare</span></h2>
+    <div id="drop">Trascina qui uno o più file da Esplora risorse<br><small>(prova sia file dentro la cartella del server, sia un file dal Desktop)</small></div>
+    <table id="tdrop" hidden><thead><tr><th>File</th><th>Percorso relativo alla radice</th><th>Esito</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
+    <h2>5. Anteprima PDF da percorso registrato <span class="badge" id="b5">da fare</span></h2>
+    <div class="row">
+      <input type="text" id="relpath" placeholder="es. Commessa A\STR\Emessi\COMM-STR-DWG-0012_R03.pdf">
+      <button id="open" disabled>Apri anteprima</button>
+    </div>
+    <div class="log" id="l5">Si compila da solo trascinando un PDF al passo 4; oppure scrivi un percorso relativo alla radice.</div>
+    <iframe id="pv" title="Anteprima PDF"></iframe>
+  </section>
+
+  <section>
+    <h2>Riepilogo</h2>
+    <div class="row"><button id="copy" class="sec">Copia riepilogo</button></div>
+    <textarea id="report" readonly></textarea>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const R = {};               // risultati per il riepilogo
+let root = null;            // handle cartella radice
+let pvUrl = null;
+
+function set(n, state, text) {
+  const b = $('b' + n);
+  b.className = 'badge ' + ({ ok:'ok', ko:'ko', wa:'wa' }[state] || '');
+  b.textContent = { ok:'OK', ko:'NON RIUSCITO', wa:'PARZIALE' }[state] || state;
+  R[n] = (b.textContent) + (text ? ' – ' + text : '');
+  report();
+}
+function log(n, msg) { $('l' + n).textContent += '\n' + msg; }
+function report() {
+  const lines = [
+    'TEST FATTIBILITÀ CODEX – ' + new Date().toLocaleString('it-IT'),
+    'Browser: ' + navigator.userAgent,
+    'Pagina: ' + location.href,
+    '1 Ambiente: ' + (R[1] || '-'),
+    '2 Collegamento: ' + (R[2] || '-'),
+    '3 Scrittura/lettura: ' + (R[3] || '-'),
+    '4 Trascinamento: ' + (R[4] || '-'),
+    '5 Anteprima: ' + (R[5] || '-'),
+  ];
+  $('report').value = lines.join('\n');
+}
+
+/* ---------- IndexedDB per ricordare il collegamento ---------- */
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('dms-test', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function kvSet(k, v) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+async function kvGet(k) { const db = await idb(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+
+/* ---------- 1. Ambiente ---------- */
+(function env() {
+  const isChrome = /Chrome\//.test(navigator.userAgent) && !/Edg\//.test(navigator.userAgent);
+  const checks = [
+    ['Contesto sicuro (isSecureContext)', window.isSecureContext],
+    ['showDirectoryPicker disponibile', 'showDirectoryPicker' in window],
+    ['Trascinamento con handle (getAsFileSystemHandle)', 'DataTransferItem' in window && 'getAsFileSystemHandle' in DataTransferItem.prototype],
+    ['IndexedDB disponibile', 'indexedDB' in window],
+    ['Browser Chrome', isChrome],
+    ['Pagina aperta da file://', location.protocol === 'file:'],
+  ];
+  $('l1').textContent = checks.map(([k, v]) => (v ? '✔ ' : '✘ ') + k).join('\n');
+  const critical = checks.slice(0, 4).every(c => c[1]);
+  if (!('showDirectoryPicker' in window)) log(1, 'L\'accesso alle cartelle non è disponibile: browser non supportato o disattivato da policy aziendale (verificare chrome://policy, voce FileSystemReadAskForUrls / DefaultFileSystemReadGuardSetting).');
+  set(1, critical ? 'ok' : 'ko', checks.filter(c => !c[1]).map(c => 'manca: ' + c[0]).join('; '));
+})();
+
+/* ---------- 2. Collegamento ---------- */
+async function connected(h, how) {
+  root = h;
+  $('rw').disabled = false; $('open').disabled = false;
+  log(2, `✔ Collegata la cartella "${h.name}" (${how}).`);
+  set(2, 'ok', `cartella "${h.name}", ${how}`);
+}
+$('pick').onclick = async () => {
+  try {
+    const h = await window.showDirectoryPicker({ id: 'dms-root', mode: 'readwrite' });
+    try { await kvSet('root', h); log(2, '✔ Collegamento salvato nel browser.'); }
+    catch (e) { log(2, '✘ Impossibile salvare il collegamento: ' + e.message); R.save = 'no'; }
+    await connected(h, 'scelta manuale');
+  } catch (e) {
+    log(2, '✘ ' + e.name + ': ' + e.message);
+    if (e.name === 'AbortError') {
+      log(2, 'Selezione interrotta. Cause possibili:\n' +
+        ' • finestra chiusa con "Annulla", oppure "Annulla" nella richiesta "Vuoi consentire al sito di vedere/modificare i file?";\n' +
+        ' • Chrome ha mostrato "Impossibile aprire questa cartella perché contiene file di sistema" (cartelle protette o radice di unità);\n' +
+        ' • blocco da policy aziendale.\n' +
+        'Riprova scegliendo una SOTTOCARTELLA (es. una commessa) per capire se il problema è la radice.');
+      set(2, 'wa', 'selezione interrotta (AbortError)');
+    } else set(2, 'ko', e.name + ': ' + e.message);
+  }
+};
+$('restore').onclick = async () => {
+  try {
+    const h = await kvGet('root');
+    if (!h) { log(2, 'Nessun collegamento salvato: usa prima "Collega cartella radice…".'); return; }
+    let p = await h.queryPermission({ mode: 'readwrite' });
+    log(2, 'Permesso attuale: ' + p);
+    if (p !== 'granted') p = await h.requestPermission({ mode: 'readwrite' });
+    if (p !== 'granted') { set(2, 'ko', 'permesso negato alla ripresa'); return; }
+    await connected(h, 'ripresa dopo riapertura');
+  } catch (e) { log(2, '✘ ' + e.name + ': ' + e.message); set(2, 'ko', 'ripresa: ' + e.message); }
+};
+
+/* ---------- 3. Scrittura / lettura ---------- */
+$('rw').onclick = async () => {
+  try {
+    const t0 = performance.now();
+    const dir = await root.getDirectoryHandle('_DMS_test', { create: true });
+    const name = 'prova_' + Date.now() + '.json';
+    const content = JSON.stringify({ test: 'ok', quando: new Date().toISOString() });
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable(); await w.write(content); await w.close();
+    log(3, '✔ Scritto ' + name);
+    const back = await (await fh.getFile()).text();
+    if (back !== content) throw new Error('contenuto riletto diverso');
+    log(3, '✔ Riletto, contenuto identico');
+    let n = 0; for await (const _ of dir.values()) n++;
+    log(3, `✔ Elenco cartella: ${n} elementi`);
+    await dir.removeEntry(name);
+    log(3, '✔ File di prova cancellato');
+    const ms = Math.round(performance.now() - t0);
+    log(3, `Tempo totale: ${ms} ms (la cartella _DMS_test vuota può essere eliminata)`);
+    set(3, 'ok', ms + ' ms');
+  } catch (e) { log(3, '✘ ' + e.name + ': ' + e.message); set(3, 'ko', e.name + ': ' + e.message); }
+};
+
+/* ---------- 4. Trascinamento ---------- */
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, () => drop.classList.remove('over')));
+drop.addEventListener('drop', async e => {
+  e.preventDefault();
+  const items = [...e.dataTransfer.items].filter(i => i.kind === 'file');
+  const handles = await Promise.all(items.map(i => i.getAsFileSystemHandle ? i.getAsFileSystemHandle() : null));
+  const tb = $('tdrop').querySelector('tbody'); $('tdrop').hidden = false;
+  let inside = 0, outside = 0;
+  for (const h of handles) {
+    if (!h) continue;
+    let rel = null, esito;
+    if (!root) esito = 'collega prima la radice (passo 2)';
+    else {
+      try { rel = await root.resolve(h); } catch (err) { esito = 'errore: ' + err.message; }
+      if (rel) { inside++; esito = '✔ dentro la radice'; }
+      else if (!esito) { outside++; esito = 'fuori dalla radice (es. Desktop): verrebbe proposta la copia sul server'; }
+    }
+    const path = rel ? rel.join('\\') : '—';
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td></td><td></td><td></td>`;
+    tr.children[0].textContent = h.name; tr.children[1].textContent = path; tr.children[2].textContent = esito;
+    tb.appendChild(tr);
+    if (rel && /\.pdf$/i.test(h.name)) { $('relpath').value = path; }
+  }
+  if (inside) set(4, 'ok', `${inside} file risolti dentro la radice` + (outside ? `, ${outside} fuori` : ''));
+  else if (outside) set(4, 'wa', 'nessun file dentro la radice: riprova con file presi dalla cartella del server');
+});
+
+/* ---------- 5. Anteprima PDF da percorso ---------- */
+async function fileFromRel(rel) {
+  const parts = rel.split(/[\\/]+/).filter(Boolean);
+  let d = root;
+  for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+  return (await d.getFileHandle(parts.at(-1))).getFile();
+}
+$('open').onclick = async () => {
+  const rel = $('relpath').value.trim();
+  if (!rel) { log(5, 'Inserisci un percorso.'); return; }
+  try {
+    const t0 = performance.now();
+    const f = await fileFromRel(rel);
+    if (pvUrl) URL.revokeObjectURL(pvUrl);
+    pvUrl = URL.createObjectURL(new Blob([f], { type: 'application/pdf' }));
+    const pv = $('pv'); pv.src = pvUrl; pv.style.display = 'block';
+    const ms = Math.round(performance.now() - t0);
+    log(5, `✔ ${f.name} – ${(f.size / 1048576).toFixed(1)} MB letto in ${ms} ms`);
+    set(5, 'ok', `${(f.size / 1048576).toFixed(1)} MB in ${ms} ms`);
+  } catch (e) {
+    const msg = e.name === 'NotFoundError' ? 'file non trovato nel percorso indicato' : e.name + ': ' + e.message;
+    log(5, '✘ ' + msg); set(5, 'ko', msg);
+  }
+};
+
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('report').value); $('copy').textContent = 'Copiato ✔'; }
+  catch { $('report').select(); document.execCommand('copy'); $('copy').textContent = 'Copiato ✔'; }
+};
+report();
+</script>
+</body>
+</html>

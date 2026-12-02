@@ -1,0 +1,278 @@
+// Pannello laterale: scheda di una voce (dati modificabili, revisioni, storico) o di una spedizione, con anteprima PDF.
+import type { Project } from '../project';
+import type { FileRef, Spedizione, Voce, VoceData } from '../model';
+import { getFile } from '../fsroot';
+import { clear, fmtDate, h, toast } from './dom';
+import { pillClass } from './tables';
+import { dragHandle, type PanelLayout } from './layout';
+
+function fmtSize(n: number): string {
+  return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} kB`;
+}
+
+export interface DetailActions {
+  saveVoce: (id: string, fields: Partial<VoceData>) => Promise<void>;
+  saveRevNote: (voceId: string, rev: string, note: string) => Promise<void>;
+  openVoce: (id: string) => void;
+  openSpedizione: (id: string) => void;
+}
+
+/** Parametri del visualizzatore PDF di Chrome: niente colonna delle miniature, pagina intera. */
+const PDF_VIEW = '#navpanes=0&view=Fit';
+
+export class DetailPanel {
+  private url: string | null = null;
+  private token = 0;
+  private viewer!: HTMLElement;
+  private details!: HTMLElement;
+  private fileLabel!: HTMLElement;
+  private current: FileRef | null = null;
+  private btnPos!: HTMLButtonElement;
+  private btnMax!: HTMLButtonElement;
+
+  constructor(private el: HTMLElement, private project: () => Project, private actions: DetailActions, private panel: PanelLayout) {
+    panel.onChange(() => this.syncButtons());
+    this.empty();
+  }
+
+  empty(): void {
+    this.revoke();
+    this.current = null;
+    clear(this.el);
+    this.el.append(h('div', { class: 'preview-empty' }, 'Seleziona una voce o una spedizione per vedere dettagli, storico e anteprima.'));
+  }
+
+  private revoke(): void { if (this.url) URL.revokeObjectURL(this.url); this.url = null; }
+
+  private syncButtons(): void {
+    if (!this.btnPos) return;
+    this.btnPos.textContent = this.panel.pos === 'right' ? '⬓ Sotto' : '◨ A destra';
+    this.btnPos.title = this.panel.pos === 'right' ? 'Sposta il pannello sotto la tabella' : 'Sposta il pannello a destra della tabella';
+    this.btnMax.textContent = this.panel.isMax ? '🗗 Riduci' : '⛶ Massimizza';
+    this.btnMax.title = this.panel.isMax ? 'Torna alla vista normale (Esc)' : 'Anteprima a tutta finestra';
+  }
+
+  private applyDetailsHeight(): void {
+    this.details.style.flexBasis = `${Math.round(this.panel.detailsFrac * 100)}%`;
+  }
+
+  private layout(top: Node): void {
+    this.revoke();
+    this.token++;
+    this.current = null;
+    clear(this.el);
+    this.viewer = h('div', { class: 'viewer' });
+    this.details = h('div', { class: 'details' }, top);
+    this.fileLabel = h('span', { class: 'viewer-file' }, '');
+    this.btnPos = h('button', { class: 'vbtn', onclick: () => this.panel.togglePos() });
+    this.btnMax = h('button', { class: 'vbtn', onclick: () => this.panel.toggleMax() });
+    const vsplit = h('div', { class: 'vsplit', title: 'Trascina per dividere dettagli e anteprima (doppio clic: nascondi/mostra i dettagli)' });
+    dragHandle(vsplit, e => {
+      const r = this.el.getBoundingClientRect();
+      this.panel.detailsFrac = (e.clientY - r.top) / r.height;
+      this.applyDetailsHeight();
+    });
+    vsplit.addEventListener('dblclick', () => { this.panel.detailsFrac = this.panel.detailsFrac > 0.1 ? 0.08 : 0.38; this.applyDetailsHeight(); });
+    const bar = h('div', { class: 'viewer-bar' },
+      this.fileLabel,
+      h('button', { class: 'vbtn', title: 'Apri il PDF in una nuova scheda di Chrome', onclick: () => this.openTab() }, '↗ Nuova scheda'),
+      h('button', { class: 'vbtn', title: 'Apri con l\'applicazione predefinita di Windows', onclick: () => this.openSystem() }, '⧉ Apri con app'),
+      this.btnPos, this.btnMax,
+    );
+    this.el.append(this.details, vsplit, h('div', { class: 'viewer-wrap' }, bar, this.viewer));
+    this.applyDetailsHeight();
+    this.syncButtons();
+  }
+
+  /** PDF in una nuova scheda (visualizzatore di Chrome a tutta pagina). */
+  private openTab(): void {
+    if (!this.url) { toast('Nessun PDF aperto'); return; }
+    window.open(this.url, '_blank');
+  }
+
+  /**
+   * Il browser non può avviare programmi del PC. Si copia il percorso di rete: incollato in Win+R
+   * (o nella barra di Esplora risorse) apre il file con l'applicazione predefinita.
+   */
+  async openSystem(f: FileRef | null = this.current): Promise<void> {
+    if (!f) { toast('Nessun file selezionato'); return; }
+    const p = this.project();
+    if (!p.config.percorsoRete) {
+      toast('Imposta il percorso di rete del progetto (Impostazioni) per aprire i file con le applicazioni di Windows', 'err');
+      return;
+    }
+    const full = p.fullPath(f.path);
+    try { await navigator.clipboard.writeText(full); } catch { /* mostrato comunque sotto */ }
+    toast(`Percorso copiato. Premi Win+R, poi Ctrl+V e Invio: ${f.name} si apre con l'applicazione predefinita.`, 'ok', 9000);
+  }
+
+  /* ------------------------------------------------------------ voce */
+
+  showVoce(v: Voce): void {
+    const p = this.project();
+    const stati = [...new Set([...p.config.stati, v.stato])];
+    const inp = (val: string, type = 'text') => h('input', { type, value: val });
+    const f = {
+      titolo: inp(v.titolo), area: inp(v.area), pacchetto: inp(v.pacchetto),
+      dataPrevista: inp(v.dataPrevista, 'date'), dataConcordata: inp(v.dataConcordata, 'date'),
+      stato: h('select', {}, ...stati.map(s => h('option', { value: s, selected: s === v.stato }, s || '—'))),
+      tag: inp(v.tag.join(', ')),
+      note: h('textarea', { rows: 3 }, v.note),
+    };
+    const salva = h('button', { class: 'primary small', disabled: true }, 'Salva modifiche');
+    const form = h('div', { class: 'edit-grid' },
+      h('label', { class: 'field span2' }, h('span', {}, 'Titolo'), f.titolo),
+      h('label', { class: 'field' }, h('span', {}, 'Area'), f.area),
+      h('label', { class: 'field' }, h('span', {}, 'Pacchetto'), f.pacchetto),
+      h('label', { class: 'field' }, h('span', {}, 'Data prevista'), f.dataPrevista),
+      h('label', { class: 'field' }, h('span', {}, 'Data concordata'), f.dataConcordata),
+      h('label', { class: 'field' }, h('span', {}, 'Stato'), f.stato),
+      h('label', { class: 'field' }, h('span', {}, 'Tag'), f.tag),
+      h('label', { class: 'field span2' }, h('span', {}, 'Note'), f.note),
+      h('div', { class: 'span2 row end' }, salva),
+    );
+    const read = (): Partial<VoceData> => ({
+      titolo: f.titolo.value.trim(), area: f.area.value.trim(), pacchetto: f.pacchetto.value.trim(),
+      dataPrevista: f.dataPrevista.value, dataConcordata: f.dataConcordata.value, stato: f.stato.value,
+      tag: f.tag.value.split(',').map(t => t.trim()).filter(Boolean), note: f.note.value.trim(),
+    });
+    const changed = () => {
+      const r = read();
+      return Object.fromEntries(Object.entries(r).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(v[k as keyof VoceData]))) as Partial<VoceData>;
+    };
+    form.addEventListener('input', () => { salva.disabled = !Object.keys(changed()).length; });
+    salva.addEventListener('click', async () => { const c = changed(); if (Object.keys(c).length) await this.actions.saveVoce(v.id, c); });
+
+    const revs = [...v.revisioni].reverse();
+    const firstPdf = revs.flatMap(r => r.files).find(x => x.ext === 'pdf');
+
+    this.layout(h('div', {},
+      h('div', { class: 'title-row' },
+        h('h2', { class: 'mono' }, v.codice),
+        h('span', { class: 'pill' }, v.direzione === 'uscita' ? '↗ uscita' : '↘ ingresso'),
+        v.ultimaRev ? h('span', { class: 'pill rev' }, 'Rev ' + v.ultimaRev) : null,
+        v.puntualita ? h('span', { class: 'pill p-' + pillClass(v.puntualita) }, v.puntualita + (v.giorniRitardo ? ` +${v.giorniRitardo} gg` : '')) : null,
+      ),
+      h('dl', { class: 'facts' },
+        h('dt', {}, 'Scadenza'), h('dd', {}, v.scadenza ? fmtDate(v.scadenza) + (v.dataConcordata ? ' (concordata)' : '') : '—'),
+        h('dt', {}, v.direzione === 'uscita' ? 'Prima consegna' : 'Prima ricezione'), h('dd', {}, v.dataReale ? fmtDate(v.dataReale) : '—'),
+      ),
+      h('details', { class: 'block' }, h('summary', {}, 'Dati della voce'), form),
+      h('h3', {}, `Revisioni (${v.revisioni.length})`),
+      revs.length ? h('div', { class: 'revs-list' }, revs.map(r => {
+        const nota = h('input', { type: 'text', value: r.note, placeholder: 'cosa cambia / note di revisione' });
+        nota.addEventListener('change', () => this.actions.saveRevNote(v.id, r.rev, nota.value.trim()));
+        return h('div', { class: 'rev-block' },
+          h('div', { class: 'row' },
+            h('span', { class: 'pill rev' }, r.rev),
+            h('span', { class: 'small' }, r.data ? fmtDate(r.data) : '—'),
+            h('span', { class: 'spacer' }),
+            ...r.spedizioni.map(id => { const s = p.state.spedizioni.get(id); return s ? h('button', { class: 'link small', onclick: () => this.actions.openSpedizione(id), title: s.oggetto }, '✉ ' + fmtDate(s.data)) : null; }),
+          ),
+          nota,
+          h('ul', { class: 'files' }, r.filesCorrenti.map(x => this.fileItem(x))),
+          (() => {
+            const cur = new Set(r.filesCorrenti.map(x => x.path.toLowerCase()));
+            const old = r.files.filter(x => !cur.has(x.path.toLowerCase()));
+            return old.length ? h('details', { class: 'older' }, h('summary', {}, `${old.length} file di invii precedenti della stessa revisione (sostituiti)`),
+              h('ul', { class: 'files' }, old.map(x => this.fileItem(x)))) : null;
+          })(),
+        );
+      })) : h('p', { class: 'muted small' }, 'Nessuna revisione registrata.'),
+      h('details', { class: 'block' }, h('summary', {}, `Storico modifiche (${v.storico.length})`),
+        h('ol', { class: 'history' }, [...v.storico].reverse().map(s => h('li', {},
+          h('span', { class: 'muted small' }, `${new Date(s.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })} · ${s.user}`),
+          h('div', {}, s.testo))))),
+    ));
+    if (firstPdf) void this.openPdf(firstPdf);
+    else this.viewer.append(h('div', { class: 'preview-empty' }, 'Nessun PDF registrato per questa voce.'));
+  }
+
+  /* ------------------------------------------------------------ spedizione */
+
+  showSpedizione(s: Spedizione): void {
+    const p = this.project();
+    const firstPdf = s.items.flatMap(i => i.files).find(x => x.ext === 'pdf');
+    this.layout(h('div', {},
+      h('div', { class: 'title-row' },
+        h('h2', {}, fmtDate(s.data)),
+        h('span', { class: 'pill' }, s.direzione === 'uscita' ? '↗ consegna' : '↘ ricezione'),
+        s.controparte ? h('span', { class: 'pill tag' }, s.controparte) : null,
+      ),
+      h('p', { class: 'doc-title' }, s.oggetto),
+      h('dl', { class: 'facts' },
+        h('dt', {}, 'Cartella'), h('dd', {}, h('button', { class: 'link small', onclick: () => this.copy(p.fullPath(s.cartella)) }, s.cartella)),
+        h('dt', {}, 'Registrata'), h('dd', {}, `${new Date(s.registrataIl).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })} · ${s.registrataDa}`),
+      ),
+      h('h3', {}, `Documenti (${s.items.length})`),
+      h('div', { class: 'revs-list' }, s.items.map(it => {
+        const v = p.state.voci.get(it.voceId);
+        return h('div', { class: 'rev-block' },
+          h('div', { class: 'row' },
+            h('button', { class: 'link mono', onclick: () => this.actions.openVoce(it.voceId) }, v?.codice ?? '(voce rimossa)'),
+            h('span', { class: 'pill rev' }, it.rev),
+            h('span', { class: 'small muted ellipsis' }, v?.titolo ?? ''),
+          ),
+          h('ul', { class: 'files' }, it.files.map(x => this.fileItem(x))),
+        );
+      })),
+      s.allegati.length ? [h('h3', {}, `Allegati (${s.allegati.length})`), h('ul', { class: 'files' }, s.allegati.map(x => this.fileItem(x)))] : null,
+    ));
+    if (firstPdf) void this.openPdf(firstPdf);
+    else this.viewer.append(h('div', { class: 'preview-empty' }, 'Nessun PDF in questa spedizione.'));
+  }
+
+  /* ------------------------------------------------------------ file */
+
+  private fileItem(f: FileRef): HTMLElement {
+    const full = this.project().fullPath(f.path);
+    return h('li', {},
+      h('span', { class: 'badge ext-' + f.ext }, (f.ext || '?').toUpperCase()),
+      h('span', { class: 'fname', title: full }, f.name),
+      h('span', { class: 'muted small' }, fmtSize(f.size)),
+      h('span', { class: 'actions' },
+        f.ext === 'pdf' ? h('button', { class: 'link', onclick: () => this.openPdf(f) }, 'Anteprima') : null,
+        h('button', { class: 'link', title: 'Apri con l\'applicazione predefinita di Windows', onclick: () => this.openSystem(f) }, 'Apri'),
+        h('button', { class: 'link', title: full, onclick: () => this.copy(full) }, 'Percorso'),
+        h('button', { class: 'link', onclick: () => this.download(f) }, 'Scarica'),
+      ),
+    );
+  }
+
+  private async read(f: FileRef): Promise<File | null> {
+    try { return await getFile(this.project().folder, f.path); }
+    catch (e) {
+      toast((e as DOMException).name === 'NotFoundError' ? `File non trovato: ${f.path}` : `Errore di lettura: ${(e as Error).message}`, 'err');
+      return null;
+    }
+  }
+
+  private async openPdf(f: FileRef): Promise<void> {
+    const t = ++this.token;
+    this.current = f;
+    this.fileLabel.textContent = f.name;
+    this.fileLabel.title = this.project().fullPath(f.path);
+    clear(this.viewer);
+    this.viewer.append(h('div', { class: 'preview-empty' }, 'Caricamento…'));
+    const file = await this.read(f);
+    if (t !== this.token) return;
+    clear(this.viewer);
+    if (!file) { this.viewer.append(h('div', { class: 'preview-empty err' }, 'File non trovato nel percorso registrato:', h('br'), h('span', { class: 'mono small' }, f.path))); return; }
+    this.revoke();
+    this.url = URL.createObjectURL(new Blob([file], { type: 'application/pdf' }));
+    this.viewer.append(h('iframe', { src: this.url + PDF_VIEW, title: 'Anteprima ' + f.name }));
+  }
+
+  private async copy(text: string): Promise<void> {
+    try { await navigator.clipboard.writeText(text); toast('Percorso copiato', 'ok'); } catch { toast(text); }
+  }
+
+  private async download(f: FileRef): Promise<void> {
+    const file = await this.read(f);
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const a = h('a', { href: url, download: f.name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+}

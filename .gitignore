@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.claude/
+
+# Dati di progetto riservati: mai nel repository
+esempio LOD/
+esempio consegne/
+progetto-prova/
+_Codex/
+
+# Script e test sugli esempi reali (solo in locale)
+local/

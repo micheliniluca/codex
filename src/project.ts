@@ -1,0 +1,112 @@
+// Registro di un progetto, salvato dentro la cartella del progetto:
+//   <cartella progetto>\_Codex\config.json   impostazioni, codifiche, percorso di rete
+//   <cartella progetto>\_Codex\journal\*.json un file per ogni registrazione/modifica (mai sovrascritto)
+import { defaultConfig, type CodexEvent, type JournalEntry, type ProjectConfig } from './model';
+import { readJson, writeJson } from './fsroot';
+import { buildState, type State } from './state';
+
+export const CODEX_DIR = '_Codex';
+
+/** Rende un testo utilizzabile come nome di file. */
+export function safeName(s: string): string {
+  return s.normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'x';
+}
+
+function randomId(n = 6): string {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return [...a].map(b => b.toString(36).padStart(2, '0')).join('').slice(0, n);
+}
+
+export function uuid(): string {
+  return crypto.randomUUID();
+}
+
+async function codexDir(folder: FileSystemDirectoryHandle, create: boolean): Promise<FileSystemDirectoryHandle | null> {
+  try { return await folder.getDirectoryHandle(CODEX_DIR, { create }); }
+  catch (e) { if ((e as DOMException).name === 'NotFoundError') return null; throw e; }
+}
+
+/** true se la cartella contiene già un registro Codex. */
+export async function hasRegistry(folder: FileSystemDirectoryHandle): Promise<boolean> {
+  const d = await codexDir(folder, false);
+  return !!d && !!(await readJson<ProjectConfig>(d, 'config.json'));
+}
+
+export class Project {
+  /** Voci del journal già lette: i file del journal non cambiano mai, quindi si leggono una volta sola. */
+  private entries = new Map<string, JournalEntry>();
+  state: State = { voci: new Map(), spedizioni: new Map() };
+  /** File del journal illeggibili (es. scrittura interrotta): segnalati, non bloccanti. */
+  errori: string[] = [];
+
+  private constructor(public folder: FileSystemDirectoryHandle, private dir: FileSystemDirectoryHandle, public config: ProjectConfig) {}
+
+  /** Apre il registro esistente nella cartella del progetto. */
+  static async open(folder: FileSystemDirectoryHandle): Promise<Project> {
+    const dir = await codexDir(folder, false);
+    const cfg = dir && (await readJson<ProjectConfig>(dir, 'config.json'));
+    if (!dir || !cfg) throw new Error(`Nessun registro Codex nella cartella «${folder.name}»`);
+    const p = new Project(folder, dir, { ...defaultConfig(cfg.nome), ...cfg, version: 2 });
+    await p.refresh();
+    return p;
+  }
+
+  /** Crea un nuovo registro nella cartella del progetto. */
+  static async create(folder: FileSystemDirectoryHandle, nome: string, percorsoRete: string): Promise<Project> {
+    const dir = (await codexDir(folder, true))!;
+    await dir.getDirectoryHandle('journal', { create: true });
+    const cfg = { ...defaultConfig(nome), percorsoRete };
+    await writeJson(dir, 'config.json', cfg);
+    const p = new Project(folder, dir, cfg);
+    await p.refresh();
+    return p;
+  }
+
+  /** Percorso completo (di rete) da mostrare all'utente. */
+  fullPath(rel: string): string {
+    const base = this.config.percorsoRete.replace(/[\\/]+$/, '');
+    return base ? `${base}\\${rel}` : rel;
+  }
+
+  private async journalDir(): Promise<FileSystemDirectoryHandle> {
+    return this.dir.getDirectoryHandle('journal', { create: true });
+  }
+
+  /** Rilegge configurazione e nuove voci del journal (scritte anche da altri utenti). */
+  async refresh(): Promise<void> {
+    const cfg = await readJson<ProjectConfig>(this.dir, 'config.json');
+    if (cfg) this.config = { ...defaultConfig(cfg.nome), ...cfg, version: 2 };
+    const jd = await this.journalDir();
+    this.errori = [];
+    for await (const h of jd.values()) {
+      if (h.kind !== 'file' || !h.name.endsWith('.json')) continue;
+      const id = h.name.slice(0, -5);
+      if (this.entries.has(id)) continue;
+      try {
+        const e = JSON.parse(await (await (h as FileSystemFileHandle).getFile()).text()) as JournalEntry;
+        this.entries.set(id, { ...e, id });
+      } catch {
+        this.errori.push(h.name);
+      }
+    }
+    this.state = buildState([...this.entries.values()]);
+  }
+
+  async saveConfig(cfg: ProjectConfig): Promise<void> {
+    this.config = cfg;
+    await writeJson(this.dir, 'config.json', cfg);
+  }
+
+  /** Scrive un nuovo file nel journal (mai sovrascritto) e aggiorna lo stato locale. */
+  async append(user: string, events: CodexEvent[], descrizione?: string): Promise<void> {
+    if (!events.length) return;
+    const now = new Date();
+    const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+    const id = `${stamp}_${safeName(user).slice(0, 20)}_${randomId()}`;
+    const entry: JournalEntry = { id, at: now.toISOString(), user, ...(descrizione ? { descrizione } : {}), events };
+    await writeJson(await this.journalDir(), `${id}.json`, entry);
+    this.entries.set(id, entry);
+    this.state = buildState([...this.entries.values()]);
+  }
+}

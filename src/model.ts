@@ -1,0 +1,160 @@
+// Tipi di dominio di Codex: voci della LOD, revisioni, spedizioni e journal.
+
+export type Direzione = 'uscita' | 'ingresso';
+
+/** File fisico sul server (Codex lo legge soltanto). */
+export interface FileRef {
+  /** Percorso relativo alla cartella del progetto, con separatore "\". */
+  path: string;
+  name: string;
+  /** Estensione minuscola senza punto. */
+  ext: string;
+  size: number;
+  mtime: number;
+}
+
+/** Campi modificabili di una voce della LOD (da Excel o dal sito). */
+export interface VoceData {
+  codice: string;
+  direzione: Direzione;
+  titolo: string;
+  area: string;
+  pacchetto: string;
+  /** Date ISO "AAAA-MM-GG" ("" se assenti). */
+  dataPrevista: string;
+  dataConcordata: string;
+  /** Stato inserito a mano (es. stato di approvazione del cliente, "N/A"). */
+  stato: string;
+  note: string;
+  tag: string[];
+  campi: Record<string, string>;
+}
+
+export const VOCE_VUOTA: VoceData = {
+  codice: '', direzione: 'uscita', titolo: '', area: '', pacchetto: '', dataPrevista: '', dataConcordata: '',
+  stato: '', note: '', tag: [], campi: {},
+};
+
+/** Dati di una spedizione (consegna o ricezione). */
+export interface SpedizioneData {
+  data: string;
+  direzione: Direzione;
+  /** Destinatario (uscita) o mittente (ingresso), es. "CLI". */
+  controparte: string;
+  oggetto: string;
+  /** Cartella della spedizione, relativa alla cartella del progetto. */
+  cartella: string;
+  note: string;
+}
+
+/** Documento (voce + revisione) contenuto in una spedizione. */
+export interface SpedizioneItem {
+  voceId: string;
+  rev: string;
+  files: FileRef[];
+}
+
+/** Evento elementare del journal. */
+export type CodexEvent =
+  /** Crea la voce se non esiste, altrimenti ne modifica i campi indicati. */
+  | { type: 'voce'; id: string; fields: Partial<VoceData> }
+  | { type: 'voce-rimossa'; id: string }
+  | { type: 'spedizione'; id: string; data: SpedizioneData; items: SpedizioneItem[]; allegati: FileRef[] }
+  | { type: 'spedizione-modificata'; id: string; fields: Partial<SpedizioneData> }
+  | { type: 'spedizione-rimossa'; id: string }
+  /** Note o data di una revisione (anche una revisione registrata a mano, senza spedizione). */
+  | { type: 'revisione'; voceId: string; rev: string; fields: { data?: string; note?: string } };
+
+/** Un file del journal: gruppo di eventi scritti insieme da un utente. */
+export interface JournalEntry {
+  id: string;
+  at: string;
+  user: string;
+  /** Origine della modifica, es. "Import Excel LOD_cliente.xlsx". */
+  descrizione?: string;
+  events: CodexEvent[];
+}
+
+/* ---------------------------------------------------------------- stato ricostruito */
+
+export type Puntualita = 'IN TEMPO' | 'IN RITARDO' | 'MANCANTE' | 'NON ANCORA DOVUTO' | '';
+
+export interface Revisione {
+  rev: string;
+  /** Data della prima consegna/ricezione di questa revisione. */
+  data: string;
+  note: string;
+  /** Tutti i file ricevuti/inviati per questa revisione, da tutte le spedizioni. */
+  files: FileRef[];
+  /**
+   * File validi della revisione: quelli dell'ultima spedizione che la contiene
+   * (un nuovo invio della stessa revisione sostituisce il precedente). Un documento
+   * può avere più file dello stesso tipo (es. DOC33002-A_1.pdf e _2.pdf).
+   */
+  filesCorrenti: FileRef[];
+  spedizioni: string[];
+}
+
+export interface Storia {
+  at: string;
+  user: string;
+  testo: string;
+}
+
+export interface Voce extends VoceData {
+  id: string;
+  revisioni: Revisione[];
+  ultimaRev: string;
+  /** Data reale: prima consegna (uscita) o ricezione (ingresso). */
+  dataReale: string;
+  dataUltimaRev: string;
+  /** Data che fa fede: concordata se presente, altrimenti prevista. */
+  scadenza: string;
+  puntualita: Puntualita;
+  giorniRitardo: number | null;
+  storico: Storia[];
+}
+
+export interface Spedizione extends SpedizioneData {
+  id: string;
+  items: SpedizioneItem[];
+  allegati: FileRef[];
+  registrataDa: string;
+  registrataIl: string;
+}
+
+/* ---------------------------------------------------------------- configurazione */
+
+export interface NamingSegment { campo: string }
+
+export interface NamingProfile {
+  nome: string;
+  modo: 'separatori' | 'regex';
+  separatori: string;
+  segmenti: NamingSegment[];
+  /** Gruppi nominati: rev (obbligatorio), codice (facoltativo), gli altri diventano campi. */
+  regex: string;
+}
+
+/** Associazione colonne Excel → campi Codex, ricordata per progetto. */
+export type ExcelMapping = Partial<Record<keyof VoceData | 'id', string>>;
+
+export interface ProjectConfig {
+  version: 2;
+  nome: string;
+  /** Percorso di rete della cartella del progetto (es. \\server\Progetti\CLI\CLI-001). */
+  percorsoRete: string;
+  stati: string[];
+  profili: NamingProfile[];
+  esempi: string[];
+  controparte: string;
+  mappaturaExcel: ExcelMapping;
+}
+
+export function defaultConfig(nome: string): ProjectConfig {
+  return {
+    version: 2, nome, percorsoRete: '', controparte: '',
+    stati: ['', 'N/A', 'Approvato', 'Approvato con commenti', 'Respinto'],
+    profili: [], esempi: [], mappaturaExcel: {},
+  };
+}

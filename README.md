@@ -1,0 +1,30 @@
+# Codex
+
+Registro dei documenti di progetto: lista documenti (LOD) in uscita e in ingresso, revisioni, spedizioni e storico delle modifiche.
+
+È una web app statica: gira in Chrome e legge/scrive direttamente nella cartella del progetto sul server tramite la File System Access API. Non c'è un server applicativo e sui PC non si installa nulla. Va aperta da un indirizzo **http(s)**: da `file://` Chrome blocca l'accesso alle cartelle.
+
+## Come si usa
+
+1. **Apri la cartella del progetto** (es. `\server\Progetti\CLI\CLI-001`). Codex vede solo quella cartella. La prima volta crea il registro in `_Codex`.
+2. **Importa la LOD da Excel**, da qualsiasi file (SMDL del cliente, controller interno…). Codex propone l'abbinamento delle colonne e mostra le differenze prima di applicarle.
+3. **Registra le spedizioni**: scegli o trascina la cartella di una consegna (es. `20261113_CLI_Oggetto`). Data, destinatario e oggetto vengono presi dal nome; i documenti dai nomi file, secondo la codifica del progetto.
+4. **Modifica** i dati dal sito (scheda della voce, oppure *Modifica…* su più voci selezionate), oppure con *Esporta Excel* → modifica → *Importa Excel* (le righe vengono abbinate tramite la colonna ID).
+5. **Esporta i documenti** delle voci selezionate in ultima revisione: *zip* (PDF + nativi o solo PDF, con elenco Excel) oppure *binder PDF* (indice con numeri di pagina e segnalibri), nell'ordine della tabella.
+
+Un documento può avere più file (es. `DOC33002-A_1.pdf` e `_2.pdf`): restano nella stessa voce e revisione e vengono esportati tutti, in ordine di nome. Se la stessa revisione viene inviata di nuovo, valgono i file dell'ultimo invio; quelli precedenti restano consultabili nella scheda.
+
+Ogni modifica è un nuovo file in `_Codex\journal`: niente viene sovrascritto, più utenti possono lavorare insieme, e lo storico di ogni voce si ricostruisce da lì. I documenti vengono solo letti.
+
+## Sviluppo
+
+| Comando | Cosa fa |
+|---|---|
+| `npm install` | installa le dipendenze (solo sul PC di sviluppo) |
+| `npm run dev` | avvia l'app su http://localhost:5173. Con `?dev` apre direttamente la cartella locale `progetto-prova` (se presente), senza la finestra di scelta della cartella |
+| `npm test` | test unitari |
+| `npm run build` | crea `dist/index.html`, un unico file da pubblicare su un hosting statico https |
+
+Il codice principale è in `src/state.ts` (ricostruzione dal journal, puntualità), `src/shipment.ts` (cartelle di spedizione) ed `src/excel.ts` (import/export).
+
+I dati di progetto (documenti, LOD, cartelle `_Codex`) non vanno mai nel repository: `.gitignore` esclude gli esempi, `progetto-prova/` e la cartella `local/` con script e test sui file reali.

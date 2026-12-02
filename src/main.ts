@@ -1,0 +1,360 @@
+// Codex – avvio e guscio dell'applicazione.
+import './style.css';
+import { Project, hasRegistry } from './project';
+import { ensurePermission, forgetProject, pickFolder, recentProjects, rememberProject, type RecentProject } from './fsroot';
+import type { CodexEvent, Direzione, Voce } from './model';
+import { exportWorkbook } from './excel';
+import { todayIso } from './state';
+import { alertBox, clear, h, modal, prompt, toast } from './ui/dom';
+import { SpedizioniTable, VociTable } from './ui/tables';
+import { DetailPanel } from './ui/detail';
+import { importExcel } from './ui/import-excel';
+import { registerShipment } from './ui/register-shipment';
+import { editProjectSettings } from './ui/settings';
+import { bulkEdit } from './ui/bulk';
+import { exportSelected } from './ui/export-dialog';
+import { PanelLayout } from './ui/layout';
+
+const app = document.getElementById('app')!;
+const DEV = import.meta.env.DEV && new URLSearchParams(location.search).has('dev');
+const LS = { user: 'codex.user', tab: 'codex.tab', aperte: 'codex.soloAperte' };
+function lsGet(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
+function lsSet(k: string, v: string): void { try { localStorage.setItem(k, v); } catch { /* ignorato */ } }
+
+let project: Project | null = null;
+let user = lsGet(LS.user) ?? (DEV ? 'sviluppo' : '');
+type Tab = 'uscita' | 'ingresso' | 'spedizioni';
+let tab: Tab = (lsGet(LS.tab) as Tab) || 'uscita';
+
+/* ================================================================ avvio */
+
+async function startScreen(msg = ''): Promise<void> {
+  project = null;
+  shellBuilt = false;
+  const recenti = await recentProjects().catch(() => [] as RecentProject[]);
+  clear(app);
+  app.append(h('div', { class: 'start' },
+    h('div', { class: 'start-card' },
+      h('div', { class: 'brand big' }, 'Codex'),
+      h('p', { class: 'muted' }, 'Registro dei documenti di progetto: LOD, revisioni e spedizioni'),
+      msg ? h('div', { class: 'callout warn' }, msg) : null,
+      recenti.length ? h('div', { class: 'recent' },
+        h('h3', {}, 'Progetti recenti'),
+        ...recenti.map(r => h('div', { class: 'recent-item' },
+          h('button', { class: 'recent-open', onclick: () => openFolder(r.handle) },
+            h('b', {}, r.nome), h('span', { class: 'muted small' }, r.percorso || r.handle.name)),
+          h('button', { class: 'icon', title: 'Togli dall\'elenco', onclick: async () => { await forgetProject(r.id); void startScreen(); } }, '✕'),
+        ))) : null,
+      h('button', { class: 'primary', onclick: chooseFolder }, 'Apri la cartella di un progetto…'),
+      h('p', { class: 'hint' }, 'Scegli la cartella del progetto sul server (es. \\\\server\\Progetti\\CLI\\CLI-001). Codex vede solo quella cartella: tiene il registro in _Codex e legge i documenti senza modificarli.'),
+    )));
+}
+
+async function chooseFolder(): Promise<void> {
+  try { await openFolder(await pickFolder()); }
+  catch (e) { if ((e as DOMException).name !== 'AbortError') toast('Impossibile aprire la cartella: ' + (e as Error).message, 'err'); }
+}
+
+async function openFolder(folder: FileSystemDirectoryHandle): Promise<void> {
+  try {
+    if (!(await ensurePermission(folder))) { await startScreen('Permesso non concesso: premi di nuovo e scegli «Consenti».'); return; }
+    while (!user) user = (await prompt('Chi sei?', 'Nome con cui firmare registrazioni e modifiche (es. Mario Rossi):')) ?? '';
+    lsSet(LS.user, user);
+    let p: Project;
+    if (await hasRegistry(folder)) p = await Project.open(folder);
+    else {
+      const ok = await modal({
+        title: 'Nuovo registro', cancelValue: false,
+        body: h('p', {}, `Nella cartella «${folder.name}» non c'è ancora un registro Codex. Crearlo? Verrà aggiunta solo la sottocartella _Codex; i documenti non vengono toccati.`),
+        buttons: [{ label: 'Annulla', value: false }, { label: 'Crea registro', value: true, primary: true }],
+      });
+      if (!ok) { await startScreen(); return; }
+      const nome = (await prompt('Nuovo registro', 'Nome del progetto:', folder.name)) || folder.name;
+      const rete = (await prompt('Percorso di rete', `Percorso completo della cartella «${folder.name}» (serve per copiare i percorsi dei file):`, '\\\\')) ?? '';
+      p = await Project.create(folder, nome, rete === '\\\\' ? '' : rete);
+    }
+    project = p;
+    if (!DEV) await rememberProject(folder, p.config.nome, p.config.percorsoRete).catch(() => undefined);
+    buildShell();
+    await refreshView();
+    if (p.errori.length) toast(`${p.errori.length} file del registro illeggibili: ${p.errori.join(', ')}`, 'err');
+  } catch (e) {
+    toast('Errore: ' + (e as Error).message, 'err');
+    console.error(e);
+  }
+}
+
+/* ================================================================ guscio */
+
+let shellBuilt = false;
+let voci: VociTable;
+let sped: SpedizioniTable;
+let detail: DetailPanel;
+let countEl: HTMLElement, selEl: HTMLElement, titleEl: HTMLElement, bulkEl: HTMLElement;
+const tabBtn: Partial<Record<Tab, HTMLButtonElement>> = {};
+let vociHost: HTMLElement, spedHost: HTMLElement, aperteLbl: HTMLElement;
+
+function buildShell(): void {
+  shellBuilt = true;
+  clear(app);
+  const search = h('input', { type: 'search', placeholder: 'Cerca codice, titolo, note, tag…', class: 'search' });
+  search.addEventListener('input', () => { voci.setRicerca(search.value); sped.setRicerca(search.value); });
+  const aperte = h('input', { type: 'checkbox', checked: lsGet(LS.aperte) === '1' });
+  aperte.addEventListener('change', () => { voci.setSoloAperte(aperte.checked); lsSet(LS.aperte, aperte.checked ? '1' : '0'); });
+  aperteLbl = h('label', { class: 'toggle', title: 'Nasconde le voci già consegnate/ricevute e quelle N/A' }, aperte, 'Solo da fare');
+  countEl = h('span', { class: 'muted small' });
+  selEl = h('span', { class: 'small sel-count' });
+  bulkEl = h('span', { class: 'bulk' },
+    h('button', { class: 'secondary small', onclick: doBulkEdit }, 'Modifica…'),
+    h('button', { class: 'secondary small', onclick: doExportSelected, title: 'Zip dei file in ultima revisione o binder PDF' }, 'Esporta zip / binder…'),
+  );
+  titleEl = h('button', { class: 'project-name', title: 'Cambia progetto', onclick: () => startScreen() });
+  const userBtn = h('button', { class: 'chip', title: 'Cambia nome utente' }, '👤 ' + user);
+  userBtn.addEventListener('click', async () => {
+    const n = await prompt('Nome utente', 'Nome con cui firmare registrazioni e modifiche:', user);
+    if (n) { user = n; lsSet(LS.user, n); userBtn.textContent = '👤 ' + n; }
+  });
+  for (const [t, label] of [['uscita', '↗ In uscita'], ['ingresso', '↘ In ingresso'], ['spedizioni', '✉ Spedizioni']] as [Tab, string][]) {
+    tabBtn[t] = h('button', { class: 'tab', onclick: () => setTab(t) }, label);
+  }
+  vociHost = h('div', { class: 'table-host' });
+  spedHost = h('div', { class: 'table-host' });
+  const detailEl = h('aside', { class: 'preview' });
+  const split = h('div', { class: 'hsplit' });
+  const content = h('main', { class: 'content' }, h('div', { class: 'tables' }, vociHost, spedHost), split, detailEl);
+  const panel = new PanelLayout(content, split, detailEl);
+  panel.onChange(() => { voci?.redraw(); sped?.redraw(); });
+
+  app.append(
+    h('header', { class: 'topbar' },
+      h('div', { class: 'brand' }, 'Codex'),
+      titleEl,
+      h('button', { class: 'secondary small', onclick: openSettings }, 'Impostazioni'),
+      h('span', { class: 'spacer' }),
+      userBtn,
+    ),
+    h('div', { class: 'tabs' }, tabBtn.uscita!, tabBtn.ingresso!, tabBtn.spedizioni!),
+    h('div', { class: 'toolbar' },
+      h('button', { class: 'primary', onclick: chooseShipment, title: 'Scegli la cartella di una consegna o ricezione' }, 'Registra spedizione…'),
+      h('button', { class: 'secondary', onclick: chooseExcel }, 'Importa Excel…'),
+      h('button', { class: 'secondary', onclick: doExport }, 'Esporta Excel'),
+      h('button', { class: 'secondary', onclick: doRefresh, title: 'Rilegge il registro, comprese le modifiche degli altri utenti' }, 'Aggiorna'),
+      search,
+      aperteLbl,
+      h('button', { class: 'link', onclick: () => { voci.clearHeaderFilters(); sped.clearHeaderFilters(); search.value = ''; voci.setRicerca(''); sped.setRicerca(''); } }, 'Azzera filtri'),
+      h('span', { class: 'spacer' }),
+      bulkEl, selEl, countEl,
+    ),
+    content,
+    h('div', { class: 'drop-overlay' }, h('div', {}, 'Rilascia una cartella di spedizione o un file Excel')),
+  );
+
+  voci = new VociTable(vociHost, {
+    onActivate: v => { const x = project?.state.voci.get(v.id); if (x) detail.showVoce(x); },
+    onSelectionChange: rs => updateSel(rs.length),
+    onFiltered: updateCount,
+  });
+  voci.setSoloAperte(aperte.checked);
+  sped = new SpedizioniTable(spedHost, {
+    onActivate: s => { const x = project?.state.spedizioni.get(s.id); if (x) detail.showSpedizione(x); },
+    onFiltered: updateCount,
+  });
+  detail = new DetailPanel(detailEl, () => project!, {
+    saveVoce: async (id, fields) => { await write([{ type: 'voce', id, fields }], 'Modifica dal sito'); reopenVoce(id); },
+    saveRevNote: async (voceId, rev, note) => { await write([{ type: 'revisione', voceId, rev, fields: { note } }], 'Modifica dal sito'); },
+    openVoce: id => { const v = project?.state.voci.get(id); if (v) { setTab(v.direzione); detail.showVoce(v); } },
+    openSpedizione: id => { const s = project?.state.spedizioni.get(id); if (s) { setTab('spedizioni', false); detail.showSpedizione(s); } },
+  }, panel);
+  installDrop();
+  setTab(tab, false);
+}
+
+function reopenVoce(id: string): void {
+  const v = project?.state.voci.get(id);
+  if (v) detail.showVoce(v);
+}
+
+function setTab(t: Tab, resetDetail = true): void {
+  tab = t;
+  lsSet(LS.tab, t);
+  for (const [k, b] of Object.entries(tabBtn)) b!.classList.toggle('active', k === t);
+  const isSped = t === 'spedizioni';
+  vociHost.style.display = isSped ? 'none' : '';
+  spedHost.style.display = isSped ? '' : 'none';
+  aperteLbl.style.display = isSped ? 'none' : '';
+  if (!isSped) voci.setDirezione(t);
+  (isSped ? sped : voci).redraw();
+  if (resetDetail) detail.empty();
+  updateSel(isSped ? 0 : voci.selectedIds().length);
+  updateCount();
+}
+
+function updateSel(n: number): void {
+  selEl.textContent = n ? `${n} selezionate · ` : '';
+  bulkEl.style.display = n && tab !== 'spedizioni' ? '' : 'none';
+}
+
+function updateCount(): void {
+  if (!project) return;
+  const { visibili, totali } = tab === 'spedizioni' ? sped.count() : voci.count();
+  const tot = tab === 'spedizioni' ? project.state.spedizioni.size : [...project.state.voci.values()].filter(v => v.direzione === tab).length;
+  countEl.textContent = visibili === tot ? `${tot} ${tab === 'spedizioni' ? 'spedizioni' : 'voci'}` : `${visibili} di ${tot}`;
+  void totali;
+}
+
+async function refreshView(): Promise<void> {
+  if (!project || !shellBuilt) return;
+  titleEl.textContent = project.config.nome + ' ▾';
+  const vs = [...project.state.voci.values()];
+  const ritardi = (d: Direzione) => vs.filter(v => v.direzione === d && v.puntualita === 'MANCANTE').length;
+  tabBtn.uscita!.textContent = `↗ In uscita (${vs.filter(v => v.direzione === 'uscita').length})`;
+  tabBtn.ingresso!.textContent = `↘ In ingresso (${vs.filter(v => v.direzione === 'ingresso').length})`;
+  tabBtn.spedizioni!.textContent = `✉ Spedizioni (${project.state.spedizioni.size})`;
+  for (const d of ['uscita', 'ingresso'] as Direzione[]) if (ritardi(d)) tabBtn[d]!.append(h('span', { class: 'pill p-mancante', title: 'Scadute e non ancora consegnate/ricevute' }, String(ritardi(d))));
+  await voci.setData(vs);
+  await sped.setData([...project.state.spedizioni.values()].sort((a, b) => b.data.localeCompare(a.data)));
+  updateCount();
+}
+
+/** Scrive eventi nel registro, rileggendo prima le modifiche degli altri. */
+async function write(events: CodexEvent[], descrizione: string): Promise<void> {
+  if (!project || !events.length) return;
+  try {
+    await project.append(user, events, descrizione);
+    await project.refresh();
+    await refreshView();
+  } catch (e) {
+    toast('Salvataggio non riuscito: ' + (e as Error).message, 'err');
+    throw e;
+  }
+}
+
+async function doRefresh(): Promise<void> {
+  if (!project) return;
+  await project.refresh();
+  await refreshView();
+  toast('Registro aggiornato', 'ok');
+}
+
+async function openSettings(): Promise<void> {
+  if (!project) return;
+  const cfg = await editProjectSettings(project.config);
+  if (!cfg) return;
+  await project.saveConfig(cfg);
+  if (!DEV) await rememberProject(project.folder, cfg.nome, cfg.percorsoRete).catch(() => undefined);
+  await refreshView();
+  toast('Impostazioni salvate', 'ok');
+}
+
+/* ================================================================ azioni */
+
+async function chooseShipment(): Promise<void> {
+  if (!project) return;
+  try {
+    const dir = await window.showDirectoryPicker({ id: 'codex-spedizione', startIn: project.folder, mode: 'read' });
+    await doShipment(dir);
+  } catch (e) { if ((e as DOMException).name !== 'AbortError') toast((e as Error).message, 'err'); }
+}
+
+async function doShipment(dir: FileSystemDirectoryHandle): Promise<void> {
+  if (!project) return;
+  await project.refresh();
+  const r = await registerShipment(project, dir, tab === 'ingresso' ? 'ingresso' : 'uscita');
+  if (!r) return;
+  await write(r.events, r.descrizione);
+  const n = r.events.filter(e => e.type === 'spedizione').reduce((k, e) => k + (e.type === 'spedizione' ? e.items.length : 0), 0);
+  toast(`Spedizione registrata: ${n} documenti`, 'ok');
+  setTab('spedizioni');
+}
+
+async function chooseExcel(): Promise<void> {
+  try {
+    const [fh] = await window.showOpenFilePicker({ id: 'codex-excel', types: [{ description: 'Excel / CSV', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx', '.xlsm'], 'application/vnd.ms-excel': ['.xls'], 'text/csv': ['.csv'] } }] });
+    await doImport(await fh.getFile());
+  } catch (e) { if ((e as DOMException).name !== 'AbortError') toast((e as Error).message, 'err'); }
+}
+
+async function doImport(file: File): Promise<void> {
+  if (!project) return;
+  await project.refresh();
+  const r = await importExcel(file, project, tab === 'ingresso' ? 'ingresso' : 'uscita');
+  if (!r) return;
+  await project.saveConfig({ ...project.config, mappaturaExcel: r.mapping });
+  await write(r.events, r.descrizione);
+  toast(`Import completato: ${r.events.length} voci aggiornate`, 'ok');
+}
+
+async function doExport(): Promise<void> {
+  if (!project) return;
+  const rows = tab === 'spedizioni' ? [...project.state.voci.values()] : voci.visibleData().map(v => project!.state.voci.get(v.id)!).filter(Boolean);
+  const buf = exportWorkbook(rows.sort((a, b) => a.direzione.localeCompare(b.direzione) || a.codice.localeCompare(b.codice, 'it', { numeric: true })), project.state.spedizioni, project.config.nome);
+  const name = `${project.config.nome.replace(/[\\/:*?"<>|]+/g, '-')}_LOD_${todayIso()}.xlsx`;
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const a = h('a', { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  toast(`Esportate ${rows.length} voci in ${name}`, 'ok');
+}
+
+function selectedVoci(): Voce[] {
+  return voci.selectedInOrder().map(id => project!.state.voci.get(id)).filter((v): v is Voce => !!v);
+}
+
+async function doBulkEdit(): Promise<void> {
+  if (!project) return;
+  const sel = selectedVoci();
+  const events = await bulkEdit(sel, project.config.stati);
+  if (!events) return;
+  if (!events.length) { toast('Nessuna voce cambiata: i valori erano già quelli indicati'); return; }
+  await write(events, 'Modifica multipla dal sito');
+  toast(`${events.length} voci modificate`, 'ok');
+}
+
+async function doExportSelected(): Promise<void> {
+  if (project) await exportSelected(project, selectedVoci());
+}
+
+function installDrop(): void {
+  let depth = 0;
+  const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  const inDialog = (e: Event) => (e.target as HTMLElement).closest?.('dialog');
+  window.addEventListener('dragenter', e => { if (!hasFiles(e) || inDialog(e)) return; depth++; document.body.classList.add('dragging'); });
+  window.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) document.body.classList.remove('dragging'); });
+  window.addEventListener('dragover', e => { if (hasFiles(e) && !inDialog(e)) e.preventDefault(); });
+  window.addEventListener('drop', async e => {
+    if (inDialog(e)) return;
+    e.preventDefault();
+    depth = 0;
+    document.body.classList.remove('dragging');
+    const item = [...(e.dataTransfer?.items ?? [])].find(i => i.kind === 'file');
+    const hd = await item?.getAsFileSystemHandle();
+    if (!hd) return;
+    if (hd.kind === 'directory') await doShipment(hd as FileSystemDirectoryHandle);
+    else if (/\.(xlsx|xlsm|xls|csv)$/i.test(hd.name)) await doImport(await (hd as FileSystemFileHandle).getFile());
+    else await alertBox('Codex', 'Trascina la cartella di una spedizione oppure un file Excel con la LOD.');
+  });
+}
+
+/* ================================================================ main */
+
+async function main(): Promise<void> {
+  if (DEV) {
+    const { devProjectFolder, devSubfolder } = await import('./devfs');
+    (window as unknown as Record<string, unknown>).codexDev = {
+      spedizione: (rel: string) => doShipment(devSubfolder(rel)),
+      importa: async (url: string) => doImport(new File([await (await fetch(url)).blob()], url.split('/').pop()!)),
+    };
+    await openFolder(devProjectFolder());
+    return;
+  }
+  if (!('showDirectoryPicker' in window)) {
+    clear(app);
+    app.append(h('div', { class: 'start' }, h('div', { class: 'start-card' },
+      h('div', { class: 'brand big' }, 'Codex'),
+      h('div', { class: 'callout warn' }, 'Questo browser non consente l\'accesso alle cartelle. Apri Codex con Google Chrome da un indirizzo https.'))));
+    return;
+  }
+  await startScreen();
+}
+
+main().catch(e => { console.error(e); void alertBox('Errore', String((e as Error).message ?? e)); });
