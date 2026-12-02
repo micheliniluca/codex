@@ -43,6 +43,7 @@ export function splitSegments(name: string, separatori: string): { parts: string
 export function parseWithProfile(name: string, p: NamingProfile): ParsedName | null {
   const base = baseName(name);
   if (p.modo === 'regex') {
+    if (!regexSicura(p.regex)) return null;
     let re: RegExp;
     try { re = new RegExp(`^(?:${p.regex})$`, 'i'); } catch { return null; }
     const m = re.exec(base);
@@ -98,4 +99,13 @@ export function suggestProfile(sample: string, separatori = '-_'): NamingProfile
 /** Confronto "naturale" tra revisioni: R2 < R10, A < B, 01 < 02. */
 export function compareRev(a: string, b: string): number {
   return a.localeCompare(b, 'it', { numeric: true, sensitivity: 'base' });
+}
+
+/**
+ * La codifica con espressione regolare arriva dal file di configurazione condiviso: si rifiutano
+ * espressioni lunghe e quelle con quantificatori annidati, es. (a+)+ o (\w*)*, che possono bloccare il browser.
+ */
+export function regexSicura(re: string): boolean {
+  if (re.length > 300) return false;
+  return !/\([^()]*[+*}][^()]*\)\s*[+*{]/.test(re);
 }

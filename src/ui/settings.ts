@@ -1,7 +1,8 @@
 // Impostazioni progetto: nome, stati e codifica dei nomi file con anteprima dal vivo.
 import type { NamingProfile, ProjectConfig } from '../model';
-import { baseName, parseName, parseWithProfile, splitSegments, suggestProfile } from '../naming';
-import { clear, h, modal } from './dom';
+import { baseName, parseName, parseWithProfile, regexSicura, splitSegments, suggestProfile } from '../naming';
+import { isSafeNetworkPath } from '../validate';
+import { alertBox, clear, h, modal } from './dom';
 
 const CAMPI_SUGGERITI = ['commessa', 'fase', 'edificio', 'disciplina', 'tipo', 'livello', 'progressivo', 'rev'];
 
@@ -157,6 +158,19 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
   const ok = await modal({
     title: 'Impostazioni progetto', body, wide: true, cancelValue: false,
     buttons: [{ label: 'Annulla', value: false }, { label: 'Salva', value: true, primary: true }],
+    onBeforeClose: () => {
+      const v = percorso.value.trim();
+      if (v && !isSafeNetworkPath(v)) {
+        void alertBox('Percorso di rete', 'Il percorso di rete deve iniziare con \\\\server\\cartella oppure con una lettera di unità (es. P:\\Progetti\\…).');
+        return false;
+      }
+      const bad = work.profili.find(pr => pr.modo === 'regex' && !regexSicura(pr.regex));
+      if (bad) {
+        void alertBox('Codifica', `L'espressione regolare della codifica «${bad.nome}» non è accettata: è troppo lunga o contiene quantificatori annidati come (a+)+, che possono bloccare il browser.`);
+        return false;
+      }
+      return true;
+    },
   });
   if (!ok) return null;
   work.nome = nome.value.trim() || work.nome;

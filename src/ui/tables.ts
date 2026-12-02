@@ -8,12 +8,21 @@ import { fmtDate } from './dom';
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 export const pillClass = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+/**
+ * Tabulator inserisce come HTML le etichette dei filtri a tendina e i tooltip: i valori arrivano da Excel
+ * o dal registro condiviso, quindi vanno sempre resi come testo (mai come HTML).
+ */
+const textEl = (v: unknown): HTMLElement => { const s = document.createElement('span'); s.textContent = String(v ?? ''); return s; };
+// i tipi dichiarano string, ma Tabulator accetta anche un elemento (lo aggiunge con appendChild)
+const textItem = ((label: unknown) => textEl(label)) as unknown as (label: string) => string;
+const textTooltip = (_e: MouseEvent, cell: { getValue(): unknown }) => { const d = document.createElement('div'); d.className = 'tabulator-tooltip'; d.textContent = String(cell.getValue() ?? ''); return d; };
+
 const text = (title: string, field: string, extra: Partial<ColumnDefinition> = {}): ColumnDefinition =>
   ({ title, field, headerFilter: 'input', headerFilterPlaceholder: 'filtra…', ...extra });
 const date = (title: string, field: string): ColumnDefinition =>
-  text(title, field, { formatter: c => fmtDate(String(c.getValue() ?? '')), headerFilterPlaceholder: 'aaaa-mm', width: 108 });
+  text(title, field, { formatter: c => esc(fmtDate(String(c.getValue() ?? ''))), headerFilterPlaceholder: 'aaaa-mm', width: 108 });
 const list = (title: string, field: string, extra: Partial<ColumnDefinition> = {}): ColumnDefinition =>
-  text(title, field, { headerFilter: 'list', headerFilterParams: { valuesLookup: 'active', clearable: true, sort: 'asc' }, ...extra });
+  text(title, field, { headerFilter: 'list', headerFilterParams: { valuesLookup: 'active', clearable: true, sort: 'asc', itemFormatter: textItem }, ...extra });
 
 interface Opts<T> {
   onActivate: (x: T) => void;
@@ -102,7 +111,7 @@ export class VociTable extends BaseTable<Voce> {
         formatter: c => { const v = String(c.getValue() ?? ''); const gg = (c.getRow().getData() as Voce).giorniRitardo; return v ? `<span class="pill p-${pillClass(v)}">${esc(v)}${gg ? ' +' + gg : ''}</span>` : ''; },
       }),
       list('Stato', 'stato', { width: 130, formatter: c => { const v = String(c.getValue() ?? ''); return v ? `<span class="pill">${esc(v)}</span>` : ''; } }),
-      text('Note', 'note', { minWidth: 200, maxWidth: 380, formatter: c => `<span class="small">${esc(String(c.getValue() ?? ''))}</span>`, tooltip: true }),
+      text('Note', 'note', { minWidth: 200, maxWidth: 380, formatter: c => `<span class="small">${esc(String(c.getValue() ?? ''))}</span>`, tooltip: textTooltip as unknown as ColumnDefinition['tooltip'] }),
       text('Tag', 'tag', {
         formatter: c => ((c.getValue() as string[]) ?? []).map(t => `<span class="pill tag">${esc(t)}</span>`).join(' '),
         headerFilterFunc: (term: string, value: string[]) => (value ?? []).some(t => t.toLowerCase().includes(term.toLowerCase())),

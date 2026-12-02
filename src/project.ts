@@ -7,10 +7,8 @@ import { buildState, type State } from './state';
 
 export const CODEX_DIR = '_Codex';
 
-/** Rende un testo utilizzabile come nome di file. */
-export function safeName(s: string): string {
-  return s.normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'x';
-}
+export { safeName } from './validate';
+import { isSafeNetworkPath, safeName, safeRelPath, validateEntry } from './validate';
 
 function randomId(n = 6): string {
   const a = new Uint8Array(n);
@@ -39,6 +37,9 @@ export class Project {
   state: State = { voci: new Map(), spedizioni: new Map() };
   /** File del journal illeggibili (es. scrittura interrotta): segnalati, non bloccanti. */
   errori: string[] = [];
+  /** File del journal con contenuto incoerente (data/utente diversi dal nome, modifiche non valide). */
+  anomalie: string[] = [];
+  private anomaliePerFile = new Map<string, string>();
 
   private constructor(public folder: FileSystemDirectoryHandle, private dir: FileSystemDirectoryHandle, public config: ProjectConfig) {}
 
@@ -54,6 +55,8 @@ export class Project {
 
   /** Crea un nuovo registro nella cartella del progetto. */
   static async create(folder: FileSystemDirectoryHandle, nome: string, percorsoRete: string): Promise<Project> {
+    // l'unica scrittura fuori da _Codex: creare la cartella _Codex stessa
+    if ((await folder.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('Permesso di scrittura negato: impossibile creare il registro _Codex');
     const dir = (await codexDir(folder, true))!;
     await dir.getDirectoryHandle('journal', { create: true });
     const cfg = { ...defaultConfig(nome), percorsoRete };
@@ -65,8 +68,15 @@ export class Project {
 
   /** Percorso completo (di rete) da mostrare all'utente. */
   fullPath(rel: string): string {
+    const r = safeRelPath(rel) ?? '';
+    if (!this.reteValida()) return r;
     const base = this.config.percorsoRete.replace(/[\\/]+$/, '');
-    return base ? `${base}\\${rel}` : rel;
+    return `${base}\\${r}`;
+  }
+
+  /** Il percorso di rete è impostato e ha una forma sicura (UNC o lettera di unità). */
+  reteValida(): boolean {
+    return !!this.config.percorsoRete && isSafeNetworkPath(this.config.percorsoRete);
   }
 
   private async journalDir(): Promise<FileSystemDirectoryHandle> {
@@ -84,16 +94,32 @@ export class Project {
       const id = h.name.slice(0, -5);
       if (this.entries.has(id)) continue;
       try {
-        const e = JSON.parse(await (await (h as FileSystemFileHandle).getFile()).text()) as JournalEntry;
-        this.entries.set(id, { ...e, id });
+        const raw: unknown = JSON.parse(await (await (h as FileSystemFileHandle).getFile()).text());
+        const { entry, anomalie } = validateEntry(raw, id);
+        if (!entry) { this.errori.push(h.name); continue; }
+        this.entries.set(id, entry);
+        if (anomalie.length) this.anomaliePerFile.set(id, `${h.name}: ${anomalie.join('; ')}`);
       } catch {
         this.errori.push(h.name);
       }
     }
     this.state = buildState([...this.entries.values()]);
+    this.anomalie = [...this.anomaliePerFile.values()];
+  }
+
+  /** true se Codex può già scrivere nel registro (_Codex). */
+  async canWrite(): Promise<boolean> {
+    return (await this.dir.queryPermission({ mode: 'readwrite' })) === 'granted';
+  }
+
+  /** Chiede la scrittura sulla sola cartella _Codex (da chiamare dentro un clic dell'utente). */
+  async ensureWrite(): Promise<void> {
+    if (await this.canWrite()) return;
+    if ((await this.dir.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('Permesso di scrittura sul registro _Codex non concesso');
   }
 
   async saveConfig(cfg: ProjectConfig): Promise<void> {
+    await this.ensureWrite();
     this.config = cfg;
     await writeJson(this.dir, 'config.json', cfg);
   }
@@ -101,6 +127,7 @@ export class Project {
   /** Scrive un nuovo file nel journal (mai sovrascritto) e aggiorna lo stato locale. */
   async append(user: string, events: CodexEvent[], descrizione?: string): Promise<void> {
     if (!events.length) return;
+    await this.ensureWrite();
     const now = new Date();
     const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const id = `${stamp}_${safeName(user).slice(0, 20)}_${randomId()}`;

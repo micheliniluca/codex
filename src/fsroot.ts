@@ -60,15 +60,18 @@ export async function forgetProject(id: string): Promise<void> {
   await kvSet('recenti', (await recentProjects()).filter(r => r.id !== id));
 }
 
-/** Chiede la cartella di un progetto. */
+/**
+ * Chiede la cartella di un progetto in sola lettura: Codex non modifica i documenti.
+ * La scrittura viene chiesta a parte, solo per la sottocartella _Codex (vedi Project.ensureWrite).
+ */
 export async function pickFolder(): Promise<FileSystemDirectoryHandle> {
-  return window.showDirectoryPicker({ id: 'codex-progetto', mode: 'readwrite' });
+  return window.showDirectoryPicker({ id: 'codex-progetto', mode: 'read' });
 }
 
 /** Verifica/richiede il permesso; la richiesta va fatta dentro un gesto dell'utente (clic). */
-export async function ensurePermission(handle: FileSystemDirectoryHandle): Promise<boolean> {
-  if ((await handle.queryPermission({ mode: 'readwrite' })) === 'granted') return true;
-  return (await handle.requestPermission({ mode: 'readwrite' })) === 'granted';
+export async function ensurePermission(handle: FileSystemHandle, mode: 'read' | 'readwrite' = 'read'): Promise<boolean> {
+  if ((await handle.queryPermission({ mode })) === 'granted') return true;
+  return (await handle.requestPermission({ mode })) === 'granted';
 }
 
 export function splitPath(path: string): string[] {

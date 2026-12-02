@@ -17,6 +17,8 @@ import { PanelLayout } from './ui/layout';
 
 const app = document.getElementById('app')!;
 const DEV = import.meta.env.DEV && new URLSearchParams(location.search).has('dev');
+/** Origini condivise tra più siti (es. tutte le GitHub Pages di un account): sconsigliate per dati reali. */
+const SHARED_ORIGIN = /\.(github\.io|gitlab\.io|netlify\.app|pages\.dev|vercel\.app)$/i.test(location.hostname);
 const LS = { user: 'codex.user', tab: 'codex.tab', aperte: 'codex.soloAperte' };
 function lsGet(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
 function lsSet(k: string, v: string): void { try { localStorage.setItem(k, v); } catch { /* ignorato */ } }
@@ -38,6 +40,9 @@ async function startScreen(msg = ''): Promise<void> {
       h('div', { class: 'brand big' }, 'Codex'),
       h('p', { class: 'muted' }, 'Registro dei documenti di progetto: LOD, revisioni e spedizioni'),
       msg ? h('div', { class: 'callout warn' }, msg) : null,
+      SHARED_ORIGIN ? h('div', { class: 'callout warn' },
+        h('b', {}, 'Indirizzo condiviso. '),
+        `Codex è aperto da ${location.hostname}, un indirizzo che può ospitare anche altri siti dello stesso account: quei siti potrebbero accedere alle cartelle autorizzate qui. Usalo solo per prove; per i progetti reali pubblica Codex su un indirizzo dedicato (dominio aziendale o intranet).`) : null,
       recenti.length ? h('div', { class: 'recent' },
         h('h3', {}, 'Progetti recenti'),
         ...recenti.map(r => h('div', { class: 'recent-item' },
@@ -78,6 +83,12 @@ async function openFolder(folder: FileSystemDirectoryHandle): Promise<void> {
     buildShell();
     await refreshView();
     if (p.errori.length) toast(`${p.errori.length} file del registro illeggibili: ${p.errori.join(', ')}`, 'err');
+    if (p.anomalie.length) {
+      console.warn('Codex – file del registro anomali:', p.anomalie);
+      await alertBox('Registro: file da verificare', h('div', {},
+        h('p', {}, `${p.anomalie.length} file del registro hanno un contenuto incoerente (possibile modifica manuale sullo share). Le modifiche non valide sono state ignorate; le altre sono applicate.`),
+        h('ul', { class: 'plain small' }, p.anomalie.slice(0, 20).map(a => h('li', {}, a)))));
+    }
   } catch (e) {
     toast('Errore: ' + (e as Error).message, 'err');
     console.error(e);
@@ -220,6 +231,7 @@ async function refreshView(): Promise<void> {
 async function write(events: CodexEvent[], descrizione: string): Promise<void> {
   if (!project || !events.length) return;
   try {
+    await grantWrite();
     await project.append(user, events, descrizione);
     await project.refresh();
     await refreshView();
@@ -227,6 +239,23 @@ async function write(events: CodexEvent[], descrizione: string): Promise<void> {
     toast('Salvataggio non riuscito: ' + (e as Error).message, 'err');
     throw e;
   }
+}
+
+/**
+ * La scrittura sul registro (_Codex) si chiede solo quando serve. Chrome vuole che la richiesta parta da un clic:
+ * se il clic originale è troppo lontano nel tempo, si chiede un clic esplicito.
+ */
+async function grantWrite(): Promise<void> {
+  if (!project || await project.canWrite()) return;
+  try { await project.ensureWrite(); return; }
+  catch (e) { if ((e as DOMException).name !== 'SecurityError') throw e; }
+  const ok = await modal({
+    title: 'Permesso di scrittura', cancelValue: false,
+    body: h('p', {}, 'Per salvare, Codex deve poter scrivere nella cartella _Codex del progetto (solo lì: i documenti restano in sola lettura).'),
+    buttons: [{ label: 'Annulla', value: false }, { label: 'Consenti', value: true, primary: true }],
+    onBeforeClose: async v => { if (v) await project!.ensureWrite(); return true; },
+  });
+  if (!ok) throw new Error('Salvataggio annullato: permesso di scrittura non concesso');
 }
 
 async function doRefresh(): Promise<void> {
@@ -240,6 +269,7 @@ async function openSettings(): Promise<void> {
   if (!project) return;
   const cfg = await editProjectSettings(project.config);
   if (!cfg) return;
+  await grantWrite();
   await project.saveConfig(cfg);
   if (!DEV) await rememberProject(project.folder, cfg.nome, cfg.percorsoRete).catch(() => undefined);
   await refreshView();
@@ -279,6 +309,7 @@ async function doImport(file: File): Promise<void> {
   await project.refresh();
   const r = await importExcel(file, project, tab === 'ingresso' ? 'ingresso' : 'uscita');
   if (!r) return;
+  await grantWrite();
   await project.saveConfig({ ...project.config, mappaturaExcel: r.mapping });
   await write(r.events, r.descrizione);
   toast(`Import completato: ${r.events.length} voci aggiornate`, 'ok');

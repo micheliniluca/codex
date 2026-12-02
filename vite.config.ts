@@ -3,6 +3,7 @@ import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
+import { createHash } from 'node:crypto';
 
 /**
  * Solo in sviluppo (npm run dev): espone la cartella "progetto-prova" via HTTP, così Codex si può provare
@@ -54,10 +55,44 @@ function devFs(): Plugin {
   };
 }
 
+/**
+ * Solo nella build: aggiunge una Content-Security-Policy restrittiva. Lo script è ammesso solo tramite la sua
+ * impronta (hash), non si può caricare né inviare nulla verso altri siti, l'unico frame ammesso è l'anteprima PDF.
+ * Così, anche se un dato malevolo riuscisse a inserire HTML, non potrebbe eseguire script né spedire file all'esterno.
+ */
+function csp(): Plugin {
+  return {
+    name: 'codex-csp',
+    apply: 'build',
+    enforce: 'post',
+    // dopo la scrittura su disco: a quel punto lo script è già stato incorporato nella pagina
+    async writeBundle(opts) {
+      const file = path.join(opts.dir ?? 'dist', 'index.html');
+      let src = await fs.readFile(file, 'utf8');
+      const scripts = [...src.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+      if (scripts.some(s => !s.trim())) throw new Error('CSP: script esterno o vuoto nella pagina, atteso solo codice incorporato');
+      const hashes = scripts.map(s => `'sha256-${createHash('sha256').update(s, 'utf8').digest('base64')}'`);
+      const policy = [
+        "default-src 'none'",
+        `script-src ${hashes.join(' ')}`,
+        "style-src 'unsafe-inline'",
+        'img-src data: blob:',
+        'frame-src blob:',
+        "connect-src 'none'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'none'",
+      ].join('; ');
+      src = src.replace(/<head>/i, `<head>\n  <meta http-equiv="Content-Security-Policy" content="${policy}">`);
+      await fs.writeFile(file, src, 'utf8');
+    },
+  };
+}
+
 // Build: un unico index.html con JS e CSS inclusi, pubblicabile su qualunque hosting statico https.
 export default defineConfig({
   base: './',
-  plugins: [viteSingleFile(), devFs()],
+  plugins: [viteSingleFile(), csp(), devFs()],
   build: { target: 'es2022' },
   test: { environment: 'node' },
 });

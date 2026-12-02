@@ -28,3 +28,12 @@ Ogni modifica è un nuovo file in `_Codex\journal`: niente viene sovrascritto, p
 Il codice principale è in `src/state.ts` (ricostruzione dal journal, puntualità), `src/shipment.ts` (cartelle di spedizione) ed `src/excel.ts` (import/export).
 
 I dati di progetto (documenti, LOD, cartelle `_Codex`) non vanno mai nel repository: `.gitignore` esclude gli esempi, `progetto-prova/` e la cartella `local/` con script e test sui file reali.
+
+## Sicurezza
+
+- I file del registro (`_Codex`) e gli Excel importati sono trattati come dati non fidati: si accettano solo i campi previsti, e nell'interfaccia vengono sempre mostrati come testo.
+- Codex chiede la **sola lettura** sulla cartella del progetto e la scrittura solo su `_Codex` (la prima volta che si salva).
+- La build pubblicata ha una Content-Security-Policy che ammette solo il proprio script e blocca qualsiasi connessione verso l'esterno.
+- «Apri con app» copia il percorso solo se il percorso di rete del progetto è un UNC (`\\server\…`) o una lettera di unità.
+- Pubblicare Codex su un **indirizzo dedicato**: su indirizzi condivisi (es. `utente.github.io`) altri siti dello stesso indirizzo potrebbero accedere alle cartelle autorizzate. Codex mostra un avviso in quel caso.
+- Lo storico non è autenticato (nessun server): chi ha scrittura su `_Codex` può alterarlo. Limitare con i permessi di Windows; Codex segnala i file del registro incoerenti.

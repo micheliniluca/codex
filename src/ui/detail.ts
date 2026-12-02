@@ -97,13 +97,15 @@ export class DetailPanel {
   async openSystem(f: FileRef | null = this.current): Promise<void> {
     if (!f) { toast('Nessun file selezionato'); return; }
     const p = this.project();
-    if (!p.config.percorsoRete) {
-      toast('Imposta il percorso di rete del progetto (Impostazioni) per aprire i file con le applicazioni di Windows', 'err');
+    if (!p.reteValida()) {
+      toast(p.config.percorsoRete
+        ? 'Il percorso di rete del progetto non è valido (deve iniziare con \\\\server\\ oppure con una lettera di unità, es. P:\\): correggilo nelle Impostazioni'
+        : 'Imposta il percorso di rete del progetto (Impostazioni) per aprire i file con le applicazioni di Windows', 'err', 8000);
       return;
     }
     const full = p.fullPath(f.path);
     try { await navigator.clipboard.writeText(full); } catch { /* mostrato comunque sotto */ }
-    toast(`Percorso copiato. Premi Win+R, poi Ctrl+V e Invio: ${f.name} si apre con l'applicazione predefinita.`, 'ok', 9000);
+    toast(`Copiato: ${full} — premi Win+R, poi Ctrl+V e Invio per aprirlo con l'applicazione predefinita.`, 'ok', 10000);
   }
 
   /* ------------------------------------------------------------ voce */

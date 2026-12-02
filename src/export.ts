@@ -39,6 +39,12 @@ function elencoXlsx(plan: ExportPlan, titolo: string): ArrayBuffer {
   return XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
 }
 
+/** Nome sicuro per una voce dello zip: niente separatori, "..", caratteri vietati su Windows. */
+export function zipSafe(s: string): string {
+  const t = s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.{2,}/g, '_').replace(/^\./, '_').trim();
+  return t || '_';
+}
+
 /** Zip con i file dell'ultima revisione, più un elenco Excel. Nomi duplicati resi univoci. */
 export async function buildZip(plan: ExportPlan, read: Reader, opts: { titolo: string; cartellePerDocumento: boolean }, progress?: Progress): Promise<{ blob: Blob; errori: string[] }> {
   const zip = new JSZip();
@@ -49,7 +55,7 @@ export async function buildZip(plan: ExportPlan, read: Reader, opts: { titolo: s
   for (const r of plan.righe) {
     for (const f of r.files) {
       progress?.(fatto++, tot, f.name);
-      let nome = opts.cartellePerDocumento ? `${r.voce.codice}_${r.rev}/${f.name}` : f.name;
+      let nome = opts.cartellePerDocumento ? `${zipSafe(`${r.voce.codice}_${r.rev}`)}/${zipSafe(f.name)}` : zipSafe(f.name);
       for (let i = 2; usati.has(nome.toLowerCase()); i++) nome = nome.replace(/(\.[^.]*)?$/, m => `_${i}${m}`);
       usati.add(nome.toLowerCase());
       try { zip.file(nome, await read(f), { date: new Date(f.mtime) }); }
