@@ -18,6 +18,8 @@ Registro dei documenti di progetto: lista documenti (LOD) in uscita e in ingress
 
 **Colonne aggiunte**: da *Colonne…* → *Nuova colonna* si aggiunge al volo una colonna di testo, data o elenco di valori (es. Responsabile, Fase), per tutti gli utenti del progetto; in *Impostazioni* si rinomina o si elimina. I valori si inseriscono nella scheda della voce, con *Modifica…* su più voci o da Excel (colonna con lo stesso nome), e ogni cambio finisce nello storico. Una colonna con lo stesso nome di un campo della codifica permette di correggerne il valore a mano.
 
+**Colori**: l'icona a tavolozza accanto alla freccia di ordinamento di ogni colonna colora le righe in base ai valori di quella colonna, con colori casuali (*Rimescola* per cambiarli) o in ordine, dal primo all'ultimo valore (blu → rosso, utile per date e numeri). Lo stesso menu mostra la legenda e toglie i colori; la scelta resta nel browser di ciascun utente, per progetto.
+
 Un documento può avere più file (es. `DOC33002-A_1.pdf` e `_2.pdf`): restano nella stessa voce e revisione e vengono esportati tutti, in ordine di nome. Se la stessa revisione viene inviata di nuovo, valgono i file dell'ultimo invio; quelli precedenti restano consultabili nella scheda.
 
 Ogni modifica è un nuovo file in `_Codex\journal`: niente viene sovrascritto, più utenti possono lavorare insieme, e lo storico di ogni voce si ricostruisce da lì. I documenti vengono solo letti.

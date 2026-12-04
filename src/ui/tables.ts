@@ -4,6 +4,7 @@ import 'tabulator-tables/dist/css/tabulator_simple.min.css';
 import type { ColonnaPersonalizzata, Spedizione, Voce } from '../model';
 import { compareRev } from '../naming';
 import { fmtDate } from './dom';
+import { mappaColori, valoreCampo, type ModoColori } from '../colori';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 export const pillClass = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -41,6 +42,7 @@ abstract class BaseTable<T extends { id: string }> {
       height: '100%', layout: 'fitDataStretch', index: 'id', placeholder,
       selectableRows: true, selectableRowsRangeMode: 'click', movableColumns: true,
       columns, initialSort: [{ column: initialSort[0], dir: initialSort[1] }],
+      rowFormatter: row => this.formattaRiga(row),
     });
     this.ready = new Promise(res => this.table.on('tableBuilt', () => res()));
     // Come in Esplora risorse: clic = solo questa riga; Ctrl/Maiusc o casella = selezione multipla.
@@ -60,10 +62,16 @@ abstract class BaseTable<T extends { id: string }> {
     await this.ready;
     const sel = new Set(this.table.getSelectedData().map((r: T) => r.id));
     // copie: Tabulator può aggiungere proprietà ai dati e non deve toccare lo stato
+    this.dopoDati(rows);
     await this.table.replaceData(rows.map(r => structuredClone(r)));
     if (sel.size) this.table.selectRow([...sel].filter(id => this.table.getRow(id)));
     this.applyFilters();
   }
+
+  /** Aspetto di una riga (es. colore di sfondo); di base nessuno. */
+  protected formattaRiga(_row: RowComponent): void { /* nessuno */ }
+  /** Chiamato con i nuovi dati, prima che la tabella li mostri. */
+  protected dopoDati(_rows: T[]): void { /* nessuno */ }
 
   setRicerca(v: string): void { this.ricerca = v.trim().toLowerCase(); this.applyFilters(); }
 
@@ -97,6 +105,25 @@ interface Disposizione { ordine: string[]; nascoste: string[]; larghezze: Record
 export interface ColonnaInfo { field: string; title: string; visibile: boolean; tipo: 'base' | 'codifica' | 'personalizzata' }
 
 const PREFISSO_CODIFICA = 'campi.';
+
+/** Colonna che colora le righe: scelta di ciascun utente, ricordata nel browser per progetto. */
+interface Colorazione { field: string; modo: ModoColori; seme: number }
+
+const iconaTavolozza = '<svg class="icona-tavolozza" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M8 1.5a6.5 6.5 0 1 0 0 13c.9 0 1.4-.6 1.4-1.3 0-.4-.2-.7-.4-1-.2-.2-.3-.5-.3-.8 0-.7.6-1.3 1.3-1.3h1.6A3.4 3.4 0 0 0 14.5 6.7C14.5 3.8 11.6 1.5 8 1.5Zm-3.6 7a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm1.7-3.2a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm3.8 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm2 2.6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/></svg>';
+
+/** Voce di menu con testo (mai HTML: i valori arrivano dai dati) e, se c'è, il campione di colore. */
+function voceMenu(testo: string, colore?: string): HTMLElement {
+  const el = document.createElement('span');
+  el.className = 'menu-colore';
+  if (colore !== undefined) {
+    const sw = document.createElement('span');
+    sw.className = 'campione';
+    sw.style.background = colore;
+    el.append(sw);
+  }
+  el.append(document.createTextNode(testo));
+  return el;
+}
 const titoloCampo = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 
 export class VociTable extends BaseTable<Voce> {
@@ -106,6 +133,9 @@ export class VociTable extends BaseTable<Voce> {
   private campi: string[] = [];
   private personalizzate: ColonnaPersonalizzata[] = [];
   private firma = '';
+  private colori: Colorazione | null = null;
+  private mappa = new Map<string, string>();
+  private ultimiDati: Voce[] = [];
   private ascolto = false;
 
   constructor(el: HTMLElement, opts: Opts<Voce>) {
@@ -172,13 +202,84 @@ export class VociTable extends BaseTable<Voce> {
         if (w) { c.width = w; delete c.minWidth; delete c.maxWidth; }
       }
     }
+    // tavolozza nell'intestazione di ogni colonna: colora le righe in base ai suoi valori
+    for (const c of defs) if (c.field) { c.headerMenu = (_e: unknown, col: { getField(): string; getDefinition(): ColumnDefinition }) => this.menuColori(col.getField(), String(col.getDefinition().title ?? '')); c.headerMenuIcon = iconaTavolozza; }
+    this.colori = this.leggiColori();
     const ordinamento = this.table.getSorters().map(s => ({ column: s.field, dir: s.dir }));
     this.table.setColumns(defs);
     this.table.setSort(ordinamento.length ? ordinamento : [{ column: 'codice', dir: 'asc' }]);
+    this.aggiornaColori();
     if (!this.ascolto) {
       this.ascolto = true;
       for (const ev of ['columnMoved', 'columnResized', 'columnVisibilityChanged'] as const) this.table.on(ev, () => this.salva());
     }
+  }
+
+  /* ---------------------------------------------------- colori delle righe */
+
+  private leggiColori(): Colorazione | null {
+    try {
+      const c = JSON.parse(localStorage.getItem('codex.colori.' + this.chiave) ?? 'null') as Colorazione | null;
+      return c && typeof c.field === 'string' && (c.modo === 'casuale' || c.modo === 'ordine') && typeof c.seme === 'number' ? c : null;
+    } catch { return null; }
+  }
+
+  /** Colora le righe in base ai valori di una colonna (null = nessun colore). */
+  colora(c: Colorazione | null): void {
+    this.colori = c;
+    try {
+      if (c) localStorage.setItem('codex.colori.' + this.chiave, JSON.stringify(c));
+      else localStorage.removeItem('codex.colori.' + this.chiave);
+    } catch { /* ignorato */ }
+    this.aggiornaColori();
+  }
+
+  protected dopoDati(rows: Voce[]): void {
+    this.ultimiDati = rows;
+    this.calcolaMappa();
+  }
+
+  /** Un colore per ogni valore della colonna scelta, su tutte le voci (non solo quelle filtrate): così non cambia filtrando. */
+  private calcolaMappa(): void {
+    const c = this.colori;
+    this.mappa = c ? mappaColori(this.ultimiDati.map(v => valoreCampo(v, c.field)), c.modo, c.seme) : new Map();
+  }
+
+  private aggiornaColori(): void {
+    this.calcolaMappa();
+    void this.ready.then(() => {
+      for (const col of this.table.getColumns()) col.getElement().classList.toggle('col-colorata', !!this.colori && col.getField() === this.colori.field);
+      for (const r of this.table.getRows()) r.reformat();
+    });
+  }
+
+  protected formattaRiga(row: RowComponent): void {
+    const el = row.getElement();
+    const colore = this.colori ? this.mappa.get(valoreCampo(row.getData(), this.colori.field)) : undefined;
+    el.classList.toggle('riga-colorata', !!colore);
+    if (colore) el.style.setProperty('--riga-colore', colore);
+    else el.style.removeProperty('--riga-colore');
+  }
+
+  /** Menu della tavolozza: colori casuali, in ordine, togli; con la legenda dei valori se la colonna è quella attiva. */
+  private menuColori(field: string, titolo: string): object[] {
+    const attiva = this.colori?.field === field ? this.colori : null;
+    const voci: object[] = [
+      { label: voceMenu(`Colora le righe per «${titolo}»`), disabled: true },
+      { label: voceMenu(attiva?.modo === 'casuale' ? '🎲 Rimescola i colori' : '🎲 Colori casuali'), action: () => this.colora({ field, modo: 'casuale', seme: Math.floor(Math.random() * 2 ** 31) }) },
+      { label: voceMenu('↕ Colori in ordine (dal primo all\'ultimo valore)'), action: () => this.colora({ field, modo: 'ordine', seme: 1 }) },
+    ];
+    if (this.colori) voci.push({ label: voceMenu('✕ Togli i colori'), action: () => this.colora(null) });
+    if (attiva && this.mappa.size) {
+      voci.push({ separator: true });
+      const elenco = [...this.mappa];
+      for (const [v, col] of elenco.slice(0, 20)) {
+        const t = /^\d{4}-\d{2}-\d{2}$/.test(v) ? fmtDate(v) : v;
+        voci.push({ label: voceMenu(t.length > 50 ? t.slice(0, 50) + '…' : t, col), disabled: true });
+      }
+      if (elenco.length > 20) voci.push({ label: voceMenu(`… e altri ${elenco.length - 20} valori`), disabled: true });
+    }
+    return voci;
   }
 
   private leggi(): Disposizione | null {

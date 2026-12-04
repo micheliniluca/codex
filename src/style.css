@@ -154,6 +154,18 @@ td.warn { color: var(--warn); }
 .seg { display: grid; grid-template-columns: 130px 180px auto; gap: 6px; align-items: center; }
 .seg code { background: #f3f4f6; padding: 3px 6px; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; }
 .naming-preview > p { margin: 4px 0; font-weight: 600; font-size: 13px; }
+/* colori delle righe per valore di una colonna */
+.tabulator-row.riga-colorata:not(.tabulator-selected) { background-color: var(--riga-colore); }
+.tabulator .tabulator-col .tabulator-col-title { display: flex; align-items: center; gap: 4px; }
+.tabulator .tabulator-col .tabulator-header-popup-button { order: 2; margin-left: auto; padding: 0 2px; color: #9aa3af; opacity: 0; transition: opacity .15s; display: inline-flex; }
+.tabulator .tabulator-col:hover .tabulator-header-popup-button { opacity: 1; }
+.tabulator .tabulator-col .tabulator-header-popup-button:hover { color: var(--accent-2); }
+.tabulator .tabulator-col.col-colorata .tabulator-header-popup-button { opacity: 1; color: var(--gold); }
+.menu-colore { display: inline-flex; align-items: center; gap: 6px; }
+.menu-colore .campione { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .15); flex: none; }
+.tabulator-menu.tabulator-popup-container .tabulator-menu-item.tabulator-menu-item-disabled { opacity: 1; color: var(--ink); cursor: default; }
+.tabulator-menu.tabulator-popup-container .tabulator-menu-item.tabulator-menu-item-disabled:first-child { color: var(--muted); font-size: 12px; }
+
 .nuova-colonna { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
 .nuova-colonna h4 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
 .nuova-colonna .row.wrap { flex-wrap: wrap; gap: 8px; align-items: flex-end; }
