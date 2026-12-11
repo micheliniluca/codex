@@ -263,9 +263,14 @@ details.older .fname { text-decoration: line-through; }
 .content.pos-bottom { flex-direction: column; }
 .content.pos-bottom .hsplit { cursor: row-resize; }
 .content.pos-bottom .hsplit::after { top: 2px; left: 50%; width: 40px; height: 4px; margin: 0 0 0 -20px; }
-.details { flex: 0 0 38%; max-height: none; min-height: 0; overflow: auto; border-bottom: 0; }
-.vsplit { flex: 0 0 7px; cursor: row-resize; background: #f1f3f6; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.vsplit:hover { background: #dfe6f3; }
+.details { flex: 1 1 auto; max-height: none; min-height: 0; overflow: auto; border-bottom: 0; }
+.details[hidden], .viewer-wrap[hidden] { display: none; }
+/* schede del pannello: Anteprima | Informazioni */
+.ptabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: #f7f8fa; border-bottom: 1px solid var(--line); flex: none; }
+.ptab { background: none; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; padding: 5px 14px; font-size: 13px; color: var(--muted); margin-bottom: -1px; }
+.ptab:hover { color: var(--accent-2); }
+.ptab.active { background: var(--panel); border-color: var(--line); color: var(--ink); font-weight: 600; }
+.ptabs-titolo { flex: 1; min-width: 0; padding: 0 4px 6px 10px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .viewer-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .viewer-bar { display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: #f7f8fa; border-bottom: 1px solid var(--line); }
 .viewer-file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }

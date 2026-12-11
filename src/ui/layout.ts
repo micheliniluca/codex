@@ -3,10 +3,10 @@
 
 export type PanelPos = 'right' | 'bottom';
 
-interface Prefs { pos: PanelPos; right: number; bottom: number; details: number }
+interface Prefs { pos: PanelPos; right: number; bottom: number }
 
 const KEY = 'codex.layout';
-const DEF: Prefs = { pos: 'right', right: 0.48, bottom: 0.55, details: 0.38 };
+const DEF: Prefs = { pos: 'right', right: 0.48, bottom: 0.55 };
 
 function load(): Prefs {
   try { return { ...DEF, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { ...DEF }; }
@@ -57,8 +57,6 @@ export class PanelLayout {
 
   get pos(): PanelPos { return this.prefs.pos; }
   get isMax(): boolean { return this.maximized; }
-  get detailsFrac(): number { return this.prefs.details; }
-  set detailsFrac(v: number) { this.prefs.details = clamp(v, 0.08, 0.9); save(this.prefs); }
 
   onChange(cb: () => void): void { this.listeners.push(cb); }
 

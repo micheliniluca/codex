@@ -4,7 +4,7 @@ import type { FileRef, Spedizione, Voce, VoceData } from '../model';
 import { getFile } from '../fsroot';
 import { clear, fmtDate, h, toast } from './dom';
 import { pillClass } from './tables';
-import { dragHandle, type PanelLayout } from './layout';
+import type { PanelLayout } from './layout';
 
 function fmtSize(n: number): string {
   return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} kB`;
@@ -20,6 +20,8 @@ export interface DetailActions {
 /** Parametri del visualizzatore PDF di Chrome: niente colonna delle miniature, pagina intera. */
 const PDF_VIEW = '#navpanes=0&view=Fit';
 
+type Scheda = 'anteprima' | 'info';
+
 export class DetailPanel {
   private url: string | null = null;
   private token = 0;
@@ -29,6 +31,9 @@ export class DetailPanel {
   private current: FileRef | null = null;
   private btnPos!: HTMLButtonElement;
   private btnMax!: HTMLButtonElement;
+  /** Scheda mostrata: all'avvio l'anteprima; poi resta quella scelta passando da una voce all'altra. */
+  private scheda: Scheda = 'anteprima';
+  private schede!: Record<Scheda, { tab: HTMLButtonElement; pane: HTMLElement }>;
 
   constructor(private el: HTMLElement, private project: () => Project, private actions: DetailActions, private panel: PanelLayout) {
     panel.onChange(() => this.syncButtons());
@@ -52,11 +57,17 @@ export class DetailPanel {
     this.btnMax.title = this.panel.isMax ? 'Torna alla vista normale (Esc)' : 'Anteprima a tutta finestra';
   }
 
-  private applyDetailsHeight(): void {
-    this.details.style.flexBasis = `${Math.round(this.panel.detailsFrac * 100)}%`;
+  private mostra(s: Scheda): void {
+    this.scheda = s;
+    for (const [k, { tab, pane }] of Object.entries(this.schede) as [Scheda, { tab: HTMLButtonElement; pane: HTMLElement }][]) {
+      tab.classList.toggle('active', k === s);
+      tab.setAttribute('aria-selected', String(k === s));
+      pane.hidden = k !== s;
+    }
   }
 
-  private layout(top: Node): void {
+  /** Pannello a due schede: Anteprima (PDF) e Informazioni (dati, revisioni, storico). `titolo` resta visibile in entrambe. */
+  private layout(top: Node, titolo: string): void {
     this.revoke();
     this.token++;
     this.current = null;
@@ -66,21 +77,23 @@ export class DetailPanel {
     this.fileLabel = h('span', { class: 'viewer-file' }, '');
     this.btnPos = h('button', { class: 'vbtn', onclick: () => this.panel.togglePos() });
     this.btnMax = h('button', { class: 'vbtn', onclick: () => this.panel.toggleMax() });
-    const vsplit = h('div', { class: 'vsplit', title: 'Trascina per dividere dettagli e anteprima (doppio clic: nascondi/mostra i dettagli)' });
-    dragHandle(vsplit, e => {
-      const r = this.el.getBoundingClientRect();
-      this.panel.detailsFrac = (e.clientY - r.top) / r.height;
-      this.applyDetailsHeight();
-    });
-    vsplit.addEventListener('dblclick', () => { this.panel.detailsFrac = this.panel.detailsFrac > 0.1 ? 0.08 : 0.38; this.applyDetailsHeight(); });
     const bar = h('div', { class: 'viewer-bar' },
       this.fileLabel,
       h('button', { class: 'vbtn', title: 'Apri il PDF in una nuova scheda di Chrome', onclick: () => this.openTab() }, '↗ Nuova scheda'),
       h('button', { class: 'vbtn', title: 'Apri con l\'applicazione predefinita di Windows', onclick: () => this.openSystem() }, '⧉ Apri con app'),
       this.btnPos, this.btnMax,
     );
-    this.el.append(this.details, vsplit, h('div', { class: 'viewer-wrap' }, bar, this.viewer));
-    this.applyDetailsHeight();
+    const tab = (s: Scheda, label: string) => h('button', { class: 'ptab', role: 'tab', onclick: () => this.mostra(s) }, label);
+    this.schede = {
+      anteprima: { tab: tab('anteprima', 'Anteprima'), pane: h('div', { class: 'viewer-wrap', role: 'tabpanel' }, bar, this.viewer) },
+      info: { tab: tab('info', 'Informazioni'), pane: this.details },
+    };
+    this.details.setAttribute('role', 'tabpanel');
+    this.el.append(
+      h('div', { class: 'ptabs', role: 'tablist' }, this.schede.anteprima.tab, this.schede.info.tab, h('span', { class: 'ptabs-titolo', title: titolo }, titolo)),
+      this.schede.anteprima.pane, this.details,
+    );
+    this.mostra(this.scheda);
     this.syncButtons();
   }
 
@@ -172,7 +185,7 @@ export class DetailPanel {
         h('dt', {}, 'Scadenza'), h('dd', {}, v.scadenza ? fmtDate(v.scadenza) + (v.dataConcordata ? ' (concordata)' : '') : '—'),
         h('dt', {}, v.direzione === 'uscita' ? 'Prima consegna' : 'Prima ricezione'), h('dd', {}, v.dataReale ? fmtDate(v.dataReale) : '—'),
       ),
-      h('details', { class: 'block' }, h('summary', {}, 'Dati della voce'), form),
+      h('details', { class: 'block', open: true }, h('summary', {}, 'Dati della voce'), form),
       h('h3', {}, `Revisioni (${v.revisioni.length})`),
       revs.length ? h('div', { class: 'revs-list' }, revs.map(r => {
         const nota = h('input', { type: 'text', value: r.note, placeholder: 'cosa cambia / note di revisione' });
@@ -198,7 +211,7 @@ export class DetailPanel {
         h('ol', { class: 'history' }, [...v.storico].reverse().map(s => h('li', {},
           h('span', { class: 'muted small' }, `${new Date(s.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })} · ${s.user}`),
           h('div', {}, s.testo))))),
-    ));
+    ), [v.codice, v.ultimaRev ? 'Rev ' + v.ultimaRev : '', v.titolo].filter(Boolean).join(' · '));
     if (firstPdf) void this.openPdf(firstPdf);
     else this.viewer.append(h('div', { class: 'preview-empty' }, 'Nessun PDF registrato per questa voce.'));
   }
@@ -232,7 +245,7 @@ export class DetailPanel {
         );
       })),
       s.allegati.length ? [h('h3', {}, `Allegati (${s.allegati.length})`), h('ul', { class: 'files' }, s.allegati.map(x => this.fileItem(x)))] : null,
-    ));
+    ), [fmtDate(s.data), s.controparte, s.oggetto].filter(Boolean).join(' · '));
     if (firstPdf) void this.openPdf(firstPdf);
     else this.viewer.append(h('div', { class: 'preview-empty' }, 'Nessun PDF in questa spedizione.'));
   }
@@ -246,7 +259,7 @@ export class DetailPanel {
       h('span', { class: 'fname', title: full }, f.name),
       h('span', { class: 'muted small' }, fmtSize(f.size)),
       h('span', { class: 'actions' },
-        f.ext === 'pdf' ? h('button', { class: 'link', onclick: () => this.openPdf(f) }, 'Anteprima') : null,
+        f.ext === 'pdf' ? h('button', { class: 'link', onclick: () => { this.mostra('anteprima'); void this.openPdf(f); } }, 'Anteprima') : null,
         h('button', { class: 'link', title: 'Apri con l\'applicazione predefinita di Windows', onclick: () => this.openSystem(f) }, 'Apri'),
         h('button', { class: 'link', title: full, onclick: () => this.copy(full) }, 'Percorso'),
         h('button', { class: 'link', onclick: () => this.download(f) }, 'Scarica'),
