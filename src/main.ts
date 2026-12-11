@@ -21,7 +21,7 @@ const app = document.getElementById('app')!;
 const DEV = import.meta.env.DEV && new URLSearchParams(location.search).has('dev');
 /** Origini condivise tra più siti (es. tutte le GitHub Pages di un account): sconsigliate per dati reali. */
 const SHARED_ORIGIN = /\.(github\.io|gitlab\.io|netlify\.app|pages\.dev|vercel\.app)$/i.test(location.hostname);
-const LS = { user: 'codex.user', tab: 'codex.tab', aperte: 'codex.soloAperte' };
+const LS = { user: 'codex.user', tab: 'codex.tab', aperte: 'codex.soloAperte', prossime: 'codex.prossime' };
 function lsGet(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
 function lsSet(k: string, v: string): void { try { localStorage.setItem(k, v); } catch { /* ignorato */ } }
 
@@ -106,6 +106,25 @@ let detail: DetailPanel;
 let countEl: HTMLElement, selEl: HTMLElement, titleEl: HTMLElement, bulkEl: HTMLElement;
 const tabBtn: Partial<Record<Tab, HTMLButtonElement>> = {};
 let vociHost: HTMLElement, spedHost: HTMLElement, aperteLbl: HTMLElement, colonneBtn: HTMLElement;
+/** Indicatore "prossime consegne": slider dei giorni, conteggio e filtro "solo queste". */
+let prossimeEl: HTMLElement, prossimeTitolo: HTMLElement, prossimeGiorni: HTMLElement, prossimeBtn: HTMLButtonElement, prossimeRange: HTMLInputElement;
+let soloProssime = false;
+
+function aggiornaProssime(): void {
+  if (!prossimeEl) return;
+  const gg = Number(prossimeRange.value);
+  const uscita = tab !== 'ingresso';
+  prossimeTitolo.textContent = uscita ? 'Prossime consegne' : 'Prossime ricezioni';
+  prossimeGiorni.textContent = gg ? `entro ${gg} ${gg === 1 ? 'giorno' : 'giorni'}` : 'spento';
+  if (!gg) soloProssime = false;
+  voci.setProssime(gg, soloProssime);
+  const n = gg ? voci.contaProssime() : 0;
+  prossimeBtn.textContent = `${n} ${n === 1 ? 'documento' : 'documenti'}`;
+  prossimeBtn.disabled = !gg;
+  prossimeBtn.classList.toggle('attivo', soloProssime);
+  prossimeBtn.title = soloProssime ? 'Mostra di nuovo tutte le voci' : `Mostra solo i documenti ${uscita ? 'da consegnare' : 'da ricevere'} entro ${gg} giorni (evidenziati nella tabella)`;
+  prossimeEl.style.display = tab === 'spedizioni' ? 'none' : '';
+}
 
 /** Elenco delle colonne da spuntare; le modifiche si applicano subito e restano per questo progetto. */
 async function openColonne(): Promise<void> {
@@ -179,6 +198,11 @@ function buildShell(): void {
   const aperte = h('input', { type: 'checkbox', checked: lsGet(LS.aperte) === '1' });
   aperte.addEventListener('change', () => { voci.setSoloAperte(aperte.checked); lsSet(LS.aperte, aperte.checked ? '1' : '0'); });
   aperteLbl = h('label', { class: 'toggle', title: 'Nasconde le voci già consegnate/ricevute e quelle N/A' }, aperte, 'Solo da fare');
+  prossimeRange = h('input', { type: 'range', min: '0', max: '90', step: '1', value: lsGet(LS.prossime) ?? '14', 'aria-label': 'Giorni da oggi' }) as HTMLInputElement;
+  prossimeRange.addEventListener('input', () => { lsSet(LS.prossime, prossimeRange.value); aggiornaProssime(); });
+  prossimeBtn = h('button', { class: 'chip prossime-n', onclick: () => { soloProssime = !soloProssime; aggiornaProssime(); } }) as HTMLButtonElement;
+  prossimeEl = h('div', { class: 'prossime', title: 'Documenti con scadenza (concordata o, se manca, prevista) da oggi al numero di giorni scelto, non ancora consegnati/ricevuti: evidenziati nella tabella' },
+    prossimeTitolo = h('span', { class: 'prossime-titolo' }), prossimeRange, prossimeGiorni = h('span', { class: 'prossime-gg' }), prossimeBtn);
   countEl = h('span', { class: 'muted small' });
   selEl = h('span', { class: 'small sel-count' });
   bulkEl = h('span', { class: 'bulk' },
@@ -220,6 +244,7 @@ function buildShell(): void {
       aperteLbl,
       h('button', { class: 'link', onclick: () => { voci.clearHeaderFilters(); sped.clearHeaderFilters(); search.value = ''; voci.setRicerca(''); sped.setRicerca(''); } }, 'Azzera filtri'),
       colonneBtn = h('button', { class: 'secondary small', onclick: openColonne, title: 'Scegli le colonne da mostrare; per spostarle trascina l\'intestazione' }, 'Colonne…'),
+      prossimeEl,
       h('span', { class: 'spacer' }),
       bulkEl, selEl, countEl,
     ),
@@ -262,6 +287,7 @@ function setTab(t: Tab, resetDetail = true): void {
   aperteLbl.style.display = isSped ? 'none' : '';
   colonneBtn.style.display = isSped ? 'none' : '';
   if (!isSped) voci.setDirezione(t);
+  aggiornaProssime();
   (isSped ? sped : voci).redraw();
   if (resetDetail) detail.empty();
   updateSel(isSped ? 0 : voci.selectedIds().length);
@@ -298,6 +324,7 @@ async function refreshView(): Promise<void> {
     campi: { ...campiVoce(v.codice, v.revisioni.flatMap(r => [...r.filesCorrenti, ...r.files]).map(f => f.name), profili), ...v.campi },
   })));
   await sped.setData([...project.state.spedizioni.values()].sort((a, b) => b.data.localeCompare(a.data)));
+  aggiornaProssime();
   updateCount();
 }
 

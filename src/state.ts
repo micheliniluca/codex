@@ -172,3 +172,11 @@ export function indexByCodice(voci: Iterable<Voce>, direzione?: string): Map<str
 export function normCodice(c: string): string {
   return c.trim().toUpperCase().replace(/\s+/g, '');
 }
+
+/**
+ * Voce attesa entro `gg` giorni da oggi (oggi e il giorno `gg` compresi): non ancora consegnata/ricevuta, non N/A,
+ * con scadenza (concordata o prevista) tra oggi e oggi + gg. Le scadute restano fuori: sono già segnalate come MANCANTE.
+ */
+export function inScadenza(v: Pick<Voce, 'puntualita' | 'scadenza'>, oggi: string, gg: number): boolean {
+  return gg > 0 && v.puntualita === 'NON ANCORA DOVUTO' && !!v.scadenza && giorni(oggi, v.scadenza) <= gg;
+}

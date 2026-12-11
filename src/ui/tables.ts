@@ -5,6 +5,7 @@ import type { ColonnaPersonalizzata, Spedizione, Voce } from '../model';
 import { compareRev } from '../naming';
 import { fmtDate } from './dom';
 import { mappaColori, valoreCampo, type ModoColori } from '../colori';
+import { inScadenza, todayIso } from '../state';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 export const pillClass = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -137,10 +138,14 @@ export class VociTable extends BaseTable<Voce> {
   private mappa = new Map<string, string>();
   private ultimiDati: Voce[] = [];
   private ascolto = false;
+  /** Prossime consegne: giorni dell'indicatore (0 = spento) e filtro "solo queste". */
+  private prossimi = 0;
+  private soloProssime = false;
 
   constructor(el: HTMLElement, opts: Opts<Voce>) {
     super(el, VociTable.colonneBase(), ['codice', 'asc'], opts, 'Nessuna voce. Importa la LOD da Excel o registra una consegna.');
-    this.extraFilter = v => v.direzione === this.direzione && (!this.soloAperte || (v.puntualita !== 'IN TEMPO' && v.puntualita !== 'IN RITARDO' && v.stato.toUpperCase() !== 'N/A'));
+    this.extraFilter = v => v.direzione === this.direzione && (!this.soloAperte || (v.puntualita !== 'IN TEMPO' && v.puntualita !== 'IN RITARDO' && v.stato.toUpperCase() !== 'N/A'))
+      && (!this.soloProssime || this.prossima(v));
   }
 
   private static colonneBase(): ColumnDefinition[] {
@@ -259,6 +264,24 @@ export class VociTable extends BaseTable<Voce> {
     el.classList.toggle('riga-colorata', !!colore);
     if (colore) el.style.setProperty('--riga-colore', colore);
     else el.style.removeProperty('--riga-colore');
+    el.classList.toggle('riga-prossima', this.prossima(row.getData() as Voce));
+  }
+
+  private prossima(v: Voce): boolean { return inScadenza(v, todayIso(), this.prossimi); }
+
+  /** Imposta l'indicatore delle prossime consegne (righe evidenziate ed eventuale filtro "solo queste"). */
+  setProssime(giorni: number, solo: boolean): void {
+    this.prossimi = giorni;
+    this.soloProssime = solo && giorni > 0;
+    void this.ready.then(() => {
+      this.applyFilters();
+      for (const r of this.table.getRows()) r.reformat();
+    });
+  }
+
+  /** Quante voci della scheda attiva cadono nell'intervallo (su tutti i dati, indipendentemente dai filtri). */
+  contaProssime(): number {
+    return this.ultimiDati.filter(v => v.direzione === this.direzione && this.prossima(v)).length;
   }
 
   /** Menu della tavolozza: colori casuali, in ordine, togli; con la legenda dei valori se la colonna è quella attiva. */
