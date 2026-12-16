@@ -394,7 +394,8 @@ async function doShipment(dir: FileSystemDirectoryHandle): Promise<void> {
   if (!r) return;
   await write(r.events, r.descrizione);
   const n = r.events.filter(e => e.type === 'spedizione').reduce((k, e) => k + (e.type === 'spedizione' ? e.items.length : 0), 0);
-  toast(`Spedizione registrata: ${n} documenti`, 'ok');
+  const risposta = r.events.some(e => e.type === 'spedizione' && e.data.risposta);
+  toast(risposta ? `Risposta del cliente registrata: ${n} documenti commentati` : `Spedizione registrata: ${n} documenti`, 'ok');
   setTab('spedizioni');
 }
 

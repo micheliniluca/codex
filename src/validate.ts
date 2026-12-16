@@ -60,6 +60,7 @@ function spedizioneData(x: unknown, parziale: boolean): Partial<SpedizioneData> 
   const di = dir(x.direzione); if (di) out.direzione = di;
   for (const k of ['controparte', 'oggetto', 'note'] as const) { const v = str(x[k]); if (v !== undefined) out[k] = v; }
   if (x.cartella !== undefined) { const c = safeRelPath(x.cartella); if (c) out.cartella = c; }
+  if (x.risposta === true) out.risposta = true;
   if (!parziale && (out.data === undefined || !out.direzione)) return undefined;
   return out;
 }
@@ -76,7 +77,8 @@ function event(x: unknown): CodexEvent | undefined {
       const items: SpedizioneItem[] = (Array.isArray(x.items) ? x.items : []).flatMap(it => {
         if (!isObj(it)) return [];
         const voceId = str(it.voceId), rev = str(it.rev);
-        return voceId && rev !== undefined ? [{ voceId, rev: rev.slice(0, 20), files: files(it.files) }] : [];
+        const esito = str(it.esito);
+        return voceId && rev !== undefined ? [{ voceId, rev: rev.slice(0, 20), files: files(it.files), ...(esito ? { esito: esito.slice(0, 100) } : {}) }] : [];
       });
       return { type: 'spedizione', id, data: { controparte: '', oggetto: '', cartella: '', note: '', ...data } as SpedizioneData, items, allegati: files(x.allegati) };
     }

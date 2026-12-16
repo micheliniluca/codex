@@ -33,13 +33,13 @@ function same(a: unknown, b: unknown): boolean {
 function nuovaVoce(id: string): Voce {
   return {
     ...structuredClone(VOCE_VUOTA), id, revisioni: [], ultimaRev: '', dataReale: '', dataUltimaRev: '',
-    scadenza: '', puntualita: '', giorniRitardo: null, storico: [],
+    scadenza: '', puntualita: '', giorniRitardo: null, esito: '', dataEsito: '', storico: [],
   };
 }
 
 function revisione(v: Voce, rev: string): Revisione {
   let r = v.revisioni.find(x => x.rev.toUpperCase() === rev.toUpperCase());
-  if (!r) { r = { rev, data: '', note: '', files: [], filesCorrenti: [], spedizioni: [] }; v.revisioni.push(r); }
+  if (!r) { r = { rev, data: '', note: '', files: [], filesCorrenti: [], spedizioni: [], risposte: [] }; v.revisioni.push(r); }
   return r;
 }
 
@@ -119,6 +119,12 @@ function derive(s: State, oggi: string): void {
       const v = s.voci.get(it.voceId);
       if (!v) continue;
       const r = revisione(v, it.rev);
+      if (sp.risposta) {
+        // commenti del cliente: non cambiano date e file della revisione consegnata
+        r.risposte.push({ spedizioneId: sp.id, data: sp.data, esito: it.esito ?? '', controparte: sp.controparte, files: it.files });
+        v.storico.push({ at: sp.registrataIl, user: sp.registrataDa, testo: `Rev ${it.rev}: risposta del cliente del ${fmt(sp.data)}${it.esito ? ' – ' + it.esito : ''}${sp.controparte ? ' (' + sp.controparte + ')' : ''}` });
+        continue;
+      }
       if (!r.data || sp.data < r.data) r.data = sp.data;
       r.spedizioni.push(sp.id);
       const known = new Set(r.files.map(f => f.path.toLowerCase()));
@@ -134,6 +140,9 @@ function derive(s: State, oggi: string): void {
     const ultima = v.revisioni[v.revisioni.length - 1];
     v.ultimaRev = ultima?.rev ?? '';
     v.dataUltimaRev = ultima?.data ?? '';
+    const risposta = ultima?.risposte[ultima.risposte.length - 1];
+    v.esito = risposta?.esito ?? '';
+    v.dataEsito = risposta?.data ?? '';
     v.scadenza = v.dataConcordata || v.dataPrevista;
     let p: Puntualita = '';
     let gg: number | null = null;

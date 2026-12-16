@@ -164,6 +164,8 @@ export class VociTable extends BaseTable<Voce> {
         formatter: c => { const v = String(c.getValue() ?? ''); const gg = (c.getRow().getData() as Voce).giorniRitardo; return v ? `<span class="pill p-${pillClass(v)}">${esc(v)}${gg ? ' +' + gg : ''}</span>` : ''; },
       }),
       list('Stato', 'stato', { width: 130, formatter: c => { const v = String(c.getValue() ?? ''); return v ? `<span class="pill">${esc(v)}</span>` : ''; } }),
+      list('Esito', 'esito', { width: 150, formatter: c => { const v = String(c.getValue() ?? ''); return v ? `<span class="pill esito" title="Esito della risposta del cliente sull'ultima revisione">${esc(v)}</span>` : ''; } }),
+      date('Data esito', 'dataEsito'),
       text('Note', 'note', { minWidth: 200, maxWidth: 380, formatter: c => `<span class="small">${esc(String(c.getValue() ?? ''))}</span>`, tooltip: textTooltip as unknown as ColumnDefinition['tooltip'] }),
       text('Tag', 'tag', {
         formatter: c => ((c.getValue() as string[]) ?? []).map(t => `<span class="pill tag">${esc(t)}</span>`).join(' '),
@@ -359,7 +361,7 @@ export class SpedizioniTable extends BaseTable<Spedizione> {
   constructor(el: HTMLElement, opts: Opts<Spedizione>) {
     super(el, [
       date('Data', 'data'),
-      list('Direzione', 'direzione', { width: 100, formatter: c => (c.getValue() === 'uscita' ? '↗ uscita' : '↘ ingresso') }),
+      list('Direzione', 'direzione', { width: 110, formatter: c => ((c.getRow().getData() as Spedizione).risposta ? '↩ risposta' : c.getValue() === 'uscita' ? '↗ uscita' : '↘ ingresso') }),
       list('Controparte', 'controparte', { width: 120 }),
       text('Oggetto', 'oggetto', { minWidth: 280 }),
       { title: 'Documenti', field: 'items', width: 100, hozAlign: 'right', sorter: (a: unknown[], b: unknown[]) => a.length - b.length, formatter: c => String((c.getValue() as unknown[]).length) },

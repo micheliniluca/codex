@@ -165,16 +165,20 @@ const fmtD = (s: string) => (s ? new Date(s + 'T00:00:00') : null);
 export function exportWorkbook(voci: Voce[], spedizioni: Map<string, Spedizione>, nomeProgetto: string, colonne: ColonnaPersonalizzata[] = []): ArrayBuffer {
   const wb = XLSX.utils.book_new();
   const hdr = ['ID', 'Direzione', 'Codice', 'Titolo', 'Area', 'Pacchetto', 'Data prevista', 'Data concordata', 'Stato', 'Note', 'Tag', ...colonne.map(c => c.nome),
-    'Ultima rev', 'Data reale', 'Data ultima rev', 'Puntualità', 'Giorni ritardo', 'Revisioni', 'Spedizioni'];
+    'Ultima rev', 'Data reale', 'Data ultima rev', 'Puntualità', 'Giorni ritardo', 'Esito ultima rev', 'Data esito', 'Revisioni', 'Spedizioni'];
   const rows = voci.map(v => [
     v.id, v.direzione, v.codice, v.titolo, v.area, v.pacchetto, fmtD(v.dataPrevista), fmtD(v.dataConcordata), v.stato, v.note, v.tag.join(', '),
     ...colonne.map(c => (c.tipo === 'data' ? fmtD(v.campi[c.chiave] ?? '') : v.campi[c.chiave] ?? '')),
-    v.ultimaRev, fmtD(v.dataReale), fmtD(v.dataUltimaRev), v.puntualita, v.giorniRitardo ?? '',
-    v.revisioni.map(r => `${r.rev}${r.data ? ' (' + r.data.split('-').reverse().join('/') + ')' : ''}`).join(', '),
+    v.ultimaRev, fmtD(v.dataReale), fmtD(v.dataUltimaRev), v.puntualita, v.giorniRitardo ?? '', v.esito, fmtD(v.dataEsito),
+    v.revisioni.map(r => {
+      const it = (d: string) => d.split('-').reverse().join('/');
+      const ultima = r.risposte[r.risposte.length - 1];
+      return `${r.rev}${r.data ? ' (' + it(r.data) + ')' : ''}${ultima ? ` [${ultima.esito || 'commenti'} ${it(ultima.data)}]` : ''}`;
+    }).join(', '),
     [...new Set(v.revisioni.flatMap(r => r.spedizioni))].map(id => spedizioni.get(id)).filter(Boolean).map(s => `${s!.data} ${s!.oggetto}`).join(' | '),
   ]);
   const ws = XLSX.utils.aoa_to_sheet([hdr, ...rows], { cellDates: true, dateNF: 'dd/mm/yyyy' });
-  ws['!cols'] = [8, 9, 16, 50, 14, 22, 12, 12, 16, 50, 16, ...colonne.map(() => 18), 8, 12, 12, 14, 8, 24, 60].map(w => ({ wch: w }));
+  ws['!cols'] = [8, 9, 16, 50, 14, 22, 12, 12, 16, 50, 16, ...colonne.map(() => 18), 8, 12, 12, 14, 8, 22, 12, 30, 60].map(w => ({ wch: w }));
   ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: hdr.length - 1 } }) };
   XLSX.utils.book_append_sheet(wb, ws, 'LOD');
   const info = XLSX.utils.aoa_to_sheet([

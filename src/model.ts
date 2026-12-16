@@ -45,6 +45,11 @@ export interface SpedizioneData {
   /** Cartella della spedizione, relativa alla cartella del progetto. */
   cartella: string;
   note: string;
+  /**
+   * Risposta del cliente (commenti/approvazione) a documenti già consegnati: gli item puntano
+   * alle voci in uscita e alla revisione commentata, con l'esito. Solo per le spedizioni in ingresso.
+   */
+  risposta?: boolean;
 }
 
 /** Documento (voce + revisione) contenuto in una spedizione. */
@@ -52,6 +57,8 @@ export interface SpedizioneItem {
   voceId: string;
   rev: string;
   files: FileRef[];
+  /** Risposta del cliente: esito dell'approvazione (es. "RVC - Reviewed with Comments"). */
+  esito?: string;
 }
 
 /** Evento elementare del journal. */
@@ -93,6 +100,17 @@ export interface Revisione {
    */
   filesCorrenti: FileRef[];
   spedizioni: string[];
+  /** Risposte del cliente a questa revisione, dalla più vecchia alla più recente. */
+  risposte: Risposta[];
+}
+
+/** Risposta del cliente a una revisione: esito, data di ricezione dei commenti e file ricevuti. */
+export interface Risposta {
+  spedizioneId: string;
+  data: string;
+  esito: string;
+  controparte: string;
+  files: FileRef[];
 }
 
 export interface Storia {
@@ -112,6 +130,9 @@ export interface Voce extends VoceData {
   scadenza: string;
   puntualita: Puntualita;
   giorniRitardo: number | null;
+  /** Esito e data dell'ultima risposta del cliente sull'ultima revisione (vuoti se non ancora commentata). */
+  esito: string;
+  dataEsito: string;
   storico: Storia[];
 }
 

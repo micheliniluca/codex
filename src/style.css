@@ -295,3 +295,9 @@ body.resizing iframe { pointer-events: none; }
 .prossime .prossime-n:disabled { background: none; border-color: var(--line, #d9dee8); font-weight: 400; color: var(--muted); }
 .tabulator-row.riga-prossima .tabulator-cell:first-child { box-shadow: inset 5px 0 0 var(--gold); }
 .tabulator-row.riga-prossima:not(.riga-colorata):not(.tabulator-selected) { background-color: #fff6dc; }
+
+/* risposte del cliente: esito di approvazione e commenti per revisione */
+.pill.esito { background: #ece6f7; color: #4b3a7a; }
+.risposta { margin-top: 6px; padding: 6px 8px; border-left: 3px solid #8a74c0; background: #f7f4fc; }
+.risposta.vecchia { opacity: .75; }
+.risposta .row { gap: 8px; align-items: center; }

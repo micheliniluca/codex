@@ -22,6 +22,13 @@ const PDF_VIEW = '#navpanes=0&view=Fit';
 
 type Scheda = 'anteprima' | 'info';
 
+/** Nome del file con la cartella che lo contiene, se nell'elenco c'è un altro file con lo stesso nome. */
+function conCartella(f: FileRef, tutti: FileRef[]): string {
+  if (tutti.filter(x => x.name.toLowerCase() === f.name.toLowerCase()).length < 2) return f.name;
+  const parti = f.path.split('\\');
+  return parti.length > 1 ? `${parti[parti.length - 2]}\\${f.name}` : f.name;
+}
+
 export class DetailPanel {
   private url: string | null = null;
   private token = 0;
@@ -199,6 +206,16 @@ export class DetailPanel {
           ),
           nota,
           h('ul', { class: 'files' }, r.filesCorrenti.map(x => this.fileItem(x))),
+          // risposte del cliente a questa revisione, dalla più recente
+          [...r.risposte].reverse().map((x, k) => h('div', { class: 'risposta' + (k ? ' vecchia' : '') },
+            h('div', { class: 'row' },
+              h('span', { class: 'small' }, '↩ Commenti del cliente'),
+              x.esito ? h('span', { class: 'pill esito' }, x.esito) : h('span', { class: 'small muted' }, 'esito non indicato'),
+              h('span', { class: 'spacer' }),
+              h('button', { class: 'link small', title: 'Apri la risposta', onclick: () => this.actions.openSpedizione(x.spedizioneId) }, `ricevuti il ${fmtDate(x.data)}`),
+            ),
+            x.files.length ? h('ul', { class: 'files' }, x.files.map(f => this.fileItem(f, conCartella(f, x.files)))) : null,
+          )),
           (() => {
             const cur = new Set(r.filesCorrenti.map(x => x.path.toLowerCase()));
             const old = r.files.filter(x => !cur.has(x.path.toLowerCase()));
@@ -224,7 +241,7 @@ export class DetailPanel {
     this.layout(h('div', {},
       h('div', { class: 'title-row' },
         h('h2', {}, fmtDate(s.data)),
-        h('span', { class: 'pill' }, s.direzione === 'uscita' ? '↗ consegna' : '↘ ricezione'),
+        h('span', { class: 'pill' }, s.risposta ? '↩ risposta del cliente' : s.direzione === 'uscita' ? '↗ consegna' : '↘ ricezione'),
         s.controparte ? h('span', { class: 'pill tag' }, s.controparte) : null,
       ),
       h('p', { class: 'doc-title' }, s.oggetto),
@@ -239,6 +256,7 @@ export class DetailPanel {
           h('div', { class: 'row' },
             h('button', { class: 'link mono', onclick: () => this.actions.openVoce(it.voceId) }, v?.codice ?? '(voce rimossa)'),
             h('span', { class: 'pill rev' }, it.rev),
+            it.esito ? h('span', { class: 'pill esito' }, it.esito) : null,
             h('span', { class: 'small muted ellipsis' }, v?.titolo ?? ''),
           ),
           h('ul', { class: 'files' }, it.files.map(x => this.fileItem(x))),
@@ -252,11 +270,12 @@ export class DetailPanel {
 
   /* ------------------------------------------------------------ file */
 
-  private fileItem(f: FileRef): HTMLElement {
+  /** `nome`: testo mostrato al posto del nome del file (es. con la cartella, se due file si chiamano uguale). */
+  private fileItem(f: FileRef, nome = f.name): HTMLElement {
     const full = this.project().fullPath(f.path);
     return h('li', {},
       h('span', { class: 'badge ext-' + f.ext }, (f.ext || '?').toUpperCase()),
-      h('span', { class: 'fname', title: full }, f.name),
+      h('span', { class: 'fname', title: full }, nome),
       h('span', { class: 'muted small' }, fmtSize(f.size)),
       h('span', { class: 'actions' },
         f.ext === 'pdf' ? h('button', { class: 'link', onclick: () => { this.mostra('anteprima'); void this.openPdf(f); } }, 'Anteprima') : null,

@@ -69,7 +69,7 @@ export function shipmentEvents(p: ShipmentProposal, newId: () => string, creaVoc
 }
 
 const ORDINE_EXT =['pdf', 'dwg', 'dxf', 'ifc', 'docx', 'xlsx'];
-function sortFiles(a: FileRef, b: FileRef): number {
+export function sortFiles(a: FileRef, b: FileRef): number {
   const ia = ORDINE_EXT.indexOf(a.ext), ib = ORDINE_EXT.indexOf(b.ext);
   return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.name.localeCompare(b.name, 'it', { numeric: true });
 }
