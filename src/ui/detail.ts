@@ -191,6 +191,8 @@ export class DetailPanel {
       h('dl', { class: 'facts' },
         h('dt', {}, 'Scadenza'), h('dd', {}, v.scadenza ? fmtDate(v.scadenza) + (v.dataConcordata ? ' (concordata)' : '') : '—'),
         h('dt', {}, v.direzione === 'uscita' ? 'Prima consegna' : 'Prima ricezione'), h('dd', {}, v.dataReale ? fmtDate(v.dataReale) : '—'),
+        h('dt', {}, 'Stato'), h('dd', {}, v.stato ? h('span', { class: 'pill' }, v.stato) : '—'),
+        v.direzione === 'uscita' ? [h('dt', {}, 'Esito del cliente'), h('dd', {}, this.esitoCliente(v))] : null,
       ),
       h('details', { class: 'block', open: true }, h('summary', {}, 'Dati della voce'), form),
       h('h3', {}, `Revisioni (${v.revisioni.length})`),
@@ -231,6 +233,19 @@ export class DetailPanel {
     ), [v.codice, v.ultimaRev ? 'Rev ' + v.ultimaRev : '', v.titolo].filter(Boolean).join(' · '));
     if (firstPdf) void this.openPdf(firstPdf);
     else this.viewer.append(h('div', { class: 'preview-empty' }, 'Nessun PDF registrato per questa voce.'));
+  }
+
+  /** Esito dell'ultima risposta del cliente, con la revisione a cui si riferisce e la data di ricezione dei commenti. */
+  private esitoCliente(v: Voce): Node | string {
+    const ultime = v.revisioni.flatMap(r => r.risposte.map(x => ({ rev: r.rev, ...x })));
+    if (!ultime.length) return '—';
+    const x = ultime.reduce((a, b) => (b.data >= a.data ? b : a));
+    const vecchia = x.rev.toUpperCase() !== v.ultimaRev.toUpperCase();
+    return h('span', {},
+      x.esito ? h('span', { class: 'pill esito' }, x.esito) : 'commenti senza esito',
+      h('span', { class: 'small muted' }, ` Rev ${x.rev}, ricevuto il ${fmtDate(x.data)}`),
+      vecchia ? h('span', { class: 'small warn' }, ` · Rev ${v.ultimaRev} non ancora commentata`) : null,
+    );
   }
 
   /* ------------------------------------------------------------ spedizione */

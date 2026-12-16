@@ -131,18 +131,11 @@ export function proposeRisposta(
   };
 }
 
-/** Eventi del journal per una risposta: una spedizione in ingresso con gli item sulle voci in uscita. */
-export function rispostaEvents(p: RispostaProposal, newId: () => string, aggiornaStato: boolean): CodexEvent[] {
-  const events: CodexEvent[] = [];
+/**
+ * Eventi del journal per una risposta: una spedizione in ingresso con gli item sulle voci in uscita.
+ * L'esito del cliente resta sulla revisione: lo stato del documento (deciso da noi) non cambia.
+ */
+export function rispostaEvents(p: RispostaProposal, newId: () => string): CodexEvent[] {
   const items: SpedizioneItem[] = p.items.filter(i => i.rev).map(i => ({ voceId: i.voce.id, rev: i.rev, files: i.files, ...(i.esito ? { esito: i.esito } : {}) }));
-  events.push({ type: 'spedizione', id: newId(), data: { ...p.data, direzione: 'ingresso', risposta: true }, items, allegati: p.allegati });
-  // lo stato della voce segue l'esito, se la risposta riguarda la sua ultima revisione (resta modificabile a mano)
-  if (aggiornaStato) {
-    for (const i of p.items) {
-      if (i.esito && i.rev && i.rev.toUpperCase() === i.voce.ultimaRev.toUpperCase() && i.esito !== i.voce.stato) {
-        events.push({ type: 'voce', id: i.voce.id, fields: { stato: i.esito } });
-      }
-    }
-  }
-  return events;
+  return [{ type: 'spedizione', id: newId(), data: { ...p.data, direzione: 'ingresso', risposta: true }, items, allegati: p.allegati }];
 }

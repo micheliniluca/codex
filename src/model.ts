@@ -180,7 +180,10 @@ export interface ProjectConfig {
   nome: string;
   /** Percorso di rete della cartella del progetto (es. \\server\Progetti\CLI\CLI-001). */
   percorsoRete: string;
+  /** Stati del documento decisi da noi (es. Preliminary (PRE), Final (FIN)). */
   stati: string[];
+  /** Esiti di revisione dati dal cliente nelle risposte (es. RV - Reviewed): distinti dallo stato. */
+  esiti: string[];
   profili: NamingProfile[];
   esempi: string[];
   controparte: string;
@@ -191,7 +194,8 @@ export interface ProjectConfig {
 export function defaultConfig(nome: string): ProjectConfig {
   return {
     version: 2, nome, percorsoRete: '', controparte: '',
-    stati: ['', 'N/A', 'Approvato', 'Approvato con commenti', 'Respinto'],
+    stati: ['', 'N/A', 'Preliminary (PRE)', 'Advanced (ADV)', 'Final except hold (FEH)', 'Final (FIN)', 'As Built (ASB)'],
+    esiti: ['RV - Reviewed', 'RVC - Reviewed with Comments'],
     profili: [], esempi: [], mappaturaExcel: {}, colonne: [],
   };
 }

@@ -52,15 +52,15 @@ export async function registerShipment(project: Project, dir: FileSystemDirector
     h('option', { value: 'risposta', selected: tipo === 'risposta' }, '↩ Risposta del cliente (commenti, approvazione)'));
   const lblData = h('span', {}, '');
   const lblControparte = h('span', {}, '');
-  const aggiornaStato = h('input', { type: 'checkbox', checked: true });
+
   const crea = h('input', { type: 'checkbox', checked: true });
   const note = h('input', { type: 'text', placeholder: 'facoltative' });
   const box = h('div', {});
   /** Abbinamenti manuali dei file non riconosciuti: path → {codice, rev}. */
   const manual = new Map<string, { codice: HTMLInputElement; rev: HTMLInputElement }>();
 
-  /** Esiti proposti: stati del progetto (tranne vuoto e N/A) e quelli trovati nel report. */
-  const esiti = [...new Set([...project.config.stati.filter(x => x && x.toUpperCase() !== 'N/A'), ...[...report.righe.values()].map(r => r.esito).filter(Boolean)])];
+  /** Esiti proposti: quelli del cliente nelle Impostazioni e quelli trovati nel report. */
+  const esiti = [...new Set([...project.config.esiti, ...[...report.righe.values()].map(r => r.esito)].filter(Boolean))];
 
   function renderRisposta() {
     const selTutti = h('select', {}, h('option', { value: '' }, '— esito per tutti —'), esiti.map(e => h('option', { value: e }, e)));
@@ -90,7 +90,6 @@ export async function registerShipment(project: Project, dir: FileSystemDirector
             h('td', {}, i.files.map(f => h('span', { class: 'badge ext-' + f.ext, title: f.path }, f.ext.toUpperCase()))),
           );
         })))) : h('p', { class: 'muted' }, 'Nessun file della cartella corrisponde a un documento in uscita: le cartelle o i file devono iniziare con il codice del documento.'),
-      risp.items.length ? h('label', { class: 'toggle' }, aggiornaStato, 'Aggiorna lo stato delle voci con l\'esito, se riguarda la loro ultima revisione') : null,
       risp.allegati.length ? [h('h3', {}, `Allegati della risposta (${risp.allegati.length})`), h('ul', { class: 'plain small' }, risp.allegati.map(f => h('li', {}, f.name)))] : null,
     );
   }
@@ -165,7 +164,7 @@ export async function registerShipment(project: Project, dir: FileSystemDirector
       ...risp,
       data: { ...risp.data, data: data.value, controparte: controparte.value.trim(), oggetto: oggetto.value.trim(), note: note.value.trim() },
     };
-    return { events: rispostaEvents(final, uuid, aggiornaStato.checked), descrizione: `Risposta del cliente ${data.value} ${oggetto.value.trim()}` };
+    return { events: rispostaEvents(final, uuid), descrizione: `Risposta del cliente ${data.value} ${oggetto.value.trim()}` };
   }
 
   // abbinamenti manuali → aggiunti agli item (o nuovi item)

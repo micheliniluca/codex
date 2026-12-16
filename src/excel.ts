@@ -15,7 +15,8 @@ export const CAMPI_EXCEL: { campo: CampoExcel; etichetta: string; parole: RegExp
   { campo: 'pacchetto', etichetta: 'Pacchetto', parole: /^(schedule package|package|pacchetto|doc name|milestone|fase)$/i },
   { campo: 'dataPrevista', etichetta: 'Data prevista', parole: /^(due date|scheduled date|data prevista|planned date|scadenza|schedule)$/i },
   { campo: 'dataConcordata', etichetta: 'Data concordata', parole: /^(agreed date.*|data concordata|forecast date)$/i },
-  { campo: 'stato', etichetta: 'Stato (manuale)', parole: /^(stato|.*approval stat.*|approval)$/i },
+  // solo lo stato del documento: l'esito di revisione del cliente ("Approval status") è un'altra cosa
+  { campo: 'stato', etichetta: 'Stato del documento', parole: /^(stato|status|stato documento|document status)$/i },
   { campo: 'note', etichetta: 'Note', parole: /^(notes?.*|note|commenti|comments)$/i },
   { campo: 'tag', etichetta: 'Tag', parole: /^(tag|tags)$/i },
 ];

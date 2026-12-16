@@ -15,7 +15,7 @@ const entry = (events: CodexEvent[], at = '2026-12-01T10:00:00Z'): JournalEntry 
 function progetto(): JournalEntry[] {
   return [entry([
     { type: 'voce', id: 'v1', fields: { codice: 'ABC10001', direzione: 'uscita', stato: '' } },
-    { type: 'voce', id: 'v2', fields: { codice: 'ABC10002', direzione: 'uscita' } },
+    { type: 'voce', id: 'v2', fields: { codice: 'ABC10002', direzione: 'uscita', stato: 'Preliminary (PRE)' } },
     { type: 'voce', id: 'v3', fields: { codice: 'ABC10C90', direzione: 'uscita' } },
     { type: 'spedizione', id: 's1', data: { data: '2026-12-01', direzione: 'uscita', controparte: 'CLI', oggetto: 'Prima emissione', cartella: 'Consegne\\20261201_CLI', note: '' },
       items: [{ voceId: 'v1', rev: 'A', files: [file('Consegne\\20261201_CLI\\ABC10001-A.pdf')] }, { voceId: 'v2', rev: 'A', files: [] }, { voceId: 'v3', rev: 'A', files: [] }], allegati: [] },
@@ -88,7 +88,9 @@ describe('proposta di risposta', () => {
 
   it('l\'esito resta sulla revisione commentata, con la data di ricezione dei commenti', () => {
     const p = proposeRisposta(C, pacchetto, s.voci.values(), profili, report, '', 'CLI');
-    const ev = rispostaEvents(p, (() => { let i = 0; return () => 'r' + ++i; })(), true);
+    const ev = rispostaEvents(p, (() => { let i = 0; return () => 'r' + ++i; })());
+    // solo la spedizione di risposta: nessun cambio allo stato delle voci
+    expect(ev.map(e => e.type)).toEqual(['spedizione']);
     const s2 = buildState([...progetto(), entry(ev, '2026-12-11T09:00:00Z')]);
     const v1 = s2.voci.get('v1')!, v2 = s2.voci.get('v2')!;
     // Rev A di v1 commentata, Rev B (ultima) non ancora: la voce non ha esito e lo stato non cambia
@@ -98,8 +100,8 @@ describe('proposta di risposta', () => {
     // le date di consegna non cambiano
     expect(v1.dataReale).toBe('2026-12-01');
     expect(v1.revisioni.map(r => r.rev)).toEqual(['A', 'B']);
-    // v2: ultima revisione commentata → esito, data e stato
-    expect([v2.esito, v2.dataEsito, v2.stato]).toEqual(['RV - Reviewed', '2026-12-11', 'RV - Reviewed']);
+    // v2: ultima revisione commentata → esito e data; lo stato del documento (nostro) resta distinto
+    expect([v2.esito, v2.dataEsito, v2.stato]).toEqual(['RV - Reviewed', '2026-12-11', 'Preliminary (PRE)']);
     expect(v2.revisioni[0].filesCorrenti).toEqual([]);
     expect(v2.revisioni[0].risposte[0].files).toHaveLength(3);
     // una nuova risposta sulla stessa revisione diventa quella valida

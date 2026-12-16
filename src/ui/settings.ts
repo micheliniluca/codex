@@ -26,7 +26,8 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
   let sel = 0; // profilo selezionato
 
   const nome = h('input', { type: 'text', value: work.nome });
-  const stati = h('textarea', { rows: 5 }, work.stati.filter(Boolean).join('\n'));
+  const stati = h('textarea', { rows: 6 }, work.stati.filter(Boolean).join('\n'));
+  const esitiEl = h('textarea', { rows: 6 }, (work.esiti ?? []).filter(Boolean).join('\n'));
   const controparte = h('input', { type: 'text', value: work.controparte, placeholder: 'es. CLI' });
   const percorso = h('input', { type: 'text', value: work.percorsoRete, placeholder: '\\\\server\\Projects\\…' });
 
@@ -302,7 +303,10 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
         h('label', { class: 'field' }, h('span', {}, 'Controparte predefinita'), controparte),
       ),
       h('label', { class: 'field' }, h('span', {}, 'Percorso di rete della cartella del progetto (per mostrare e copiare i percorsi dei file)'), percorso),
-      h('label', { class: 'field' }, h('span', {}, 'Stati manuali possibili, uno per riga (es. stato di approvazione del cliente, N/A)'), stati),
+      h('div', { class: 'row wrap' },
+        h('label', { class: 'field grow' }, h('span', {}, 'Stati del documento (decisi da noi), uno per riga'), stati),
+        h('label', { class: 'field grow' }, h('span', {}, 'Esiti di revisione del cliente, uno per riga'), esitiEl),
+      ),
     ),
     h('section', {},
       h('h3', {}, 'Colonne aggiunte'),
@@ -346,6 +350,7 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
   if (!ok) return null;
   work.nome = nome.value.trim() || work.nome;
   work.stati = ['', ...stati.value.split('\n').map(s => s.trim()).filter(Boolean)];
+  work.esiti = [...new Set(esitiEl.value.split('\n').map(s => s.trim()).filter(Boolean))];
   work.controparte = controparte.value.trim();
   work.percorsoRete = percorso.value.trim();
   work.esempi = samples().slice(0, 50);

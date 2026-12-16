@@ -49,7 +49,9 @@ export class Project {
     const dir = await codexDir(folder, false);
     const cfg = dir && (await readJson<ProjectConfig>(dir, 'config.json'));
     if (!dir || !cfg) throw new Error(`Nessun registro Codex nella cartella «${folder.name}»`);
-    const p = new Project(folder, dir, { ...defaultConfig(cfg.nome), ...cfg, version: 2, colonne: colonneValide(cfg.colonne) });
+    const testi = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string').map(s => s.slice(0, 100)) : undefined);
+    const base = defaultConfig(cfg.nome);
+    const p = new Project(folder, dir, { ...base, ...cfg, version: 2, colonne: colonneValide(cfg.colonne), esiti: testi(cfg.esiti) ?? base.esiti });
     await p.refresh();
     return p;
   }
