@@ -54,7 +54,7 @@ input.narrow { width: 70px; }
 .topbar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .topbar select.project { font-weight: 600; min-width: 220px; }
 .toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; flex-wrap: wrap; }
-.toolbar .search { width: 320px; }
+.toolbar .search { width: 260px; }
 .toggle { display: flex; gap: 5px; align-items: center; font-size: 13px; }
 .sel-count { color: var(--accent-2); font-weight: 600; }
 
@@ -208,9 +208,11 @@ label.check { display: inline-flex; align-items: center; gap: 4px; font-size: 13
 /* ---- v2: LOD, spedizioni ---- */
 .project-name { background: none; border: 1px solid transparent; font-weight: 600; font-size: 15px; color: var(--ink); }
 .project-name:hover { border-color: var(--line); background: #fff; }
-.tabs { display: flex; gap: 2px; padding: 8px 14px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+/* schede nella barra in alto, attaccate al bordo inferiore */
+.tabs { display: flex; gap: 2px; align-self: flex-end; margin: 0 0 -9px 16px; }
 .tabs .tab { background: transparent; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; padding: 7px 14px; color: var(--muted); font-weight: 600; display: flex; gap: 6px; align-items: center; }
-.tabs .tab.active { background: var(--panel); border-color: var(--line); color: var(--accent); margin-bottom: -1px; }
+.tabs .tab.active { background: var(--bg); border-color: var(--line); color: var(--accent); position: relative; top: 1px; }
+.toolbar .count { white-space: nowrap; margin-left: -2px; }
 .bulk { display: inline-flex; gap: 6px; margin-right: 8px; }
 .pill.p-in-tempo { background: #e2f3e7; color: var(--ok); }
 .pill.p-in-ritardo { background: #fff0dc; color: var(--warn); }
@@ -301,3 +303,4 @@ body.resizing iframe { pointer-events: none; }
 .risposta { margin-top: 6px; padding: 6px 8px; border-left: 3px solid #8a74c0; background: #f7f4fc; }
 .risposta.vecchia { opacity: .75; }
 .risposta .row { gap: 8px; align-items: center; }
+.versione { margin: 16px 0 0; padding-top: 8px; border-top: 1px solid var(--line); text-align: right; }

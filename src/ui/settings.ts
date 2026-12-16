@@ -1,4 +1,5 @@
 // Impostazioni progetto: nome, stati e codifica dei nomi file con anteprima dal vivo.
+import { versioneCodex } from '../versione';
 import type { NamingProfile, ProjectConfig } from '../model';
 import {
   baseName, campiCodice, parseName, parseSchema, parseWithProfile, pezziDa, regexSicura, schemaDaPezzi, splitSegments,
@@ -317,6 +318,7 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
     ),
   );
 
+  body.append(h('p', { class: 'versione muted small', title: 'Numero progressivo, data e impronta della revisione di Codex in uso' }, `Codex versione ${versioneCodex()}`));
   const ok = await modal({
     title: 'Impostazioni progetto', body, wide: true, cancelValue: false,
     buttons: [{ label: 'Annulla', value: false }, { label: 'Salva', value: true, primary: true }],

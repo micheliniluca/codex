@@ -4,6 +4,19 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
+import { execSync } from 'node:child_process';
+
+/** Versione di Codex dal repository git: numero progressivo dei commit, data e impronta dell'ultimo commit. */
+function versione(): { numero: string; data: string; commit: string; modifiche: boolean } {
+  const git = (args: string) => { try { return execSync(`git ${args}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
+  return {
+    numero: git('rev-list --count HEAD'),
+    data: git('log -1 --format=%cs'),
+    commit: git('rev-parse --short HEAD'),
+    // file modificati e non ancora committati (solo per chi compila in locale)
+    modifiche: git('status --porcelain --untracked-files=no') !== '',
+  };
+}
 
 /**
  * Solo in sviluppo (npm run dev): espone la cartella "progetto-prova" via HTTP, così Codex si può provare
@@ -92,6 +105,7 @@ function csp(): Plugin {
 // Build: un unico index.html con JS e CSS inclusi, pubblicabile su qualunque hosting statico https.
 export default defineConfig({
   base: './',
+  define: { __CODEX_VERSIONE__: JSON.stringify(versione()) },
   plugins: [viteSingleFile(), csp(), devFs()],
   build: { target: 'es2022' },
   test: { environment: 'node' },

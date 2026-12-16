@@ -203,7 +203,7 @@ function buildShell(): void {
   prossimeBtn = h('button', { class: 'chip prossime-n', onclick: () => { soloProssime = !soloProssime; aggiornaProssime(); } }) as HTMLButtonElement;
   prossimeEl = h('div', { class: 'prossime', title: 'Documenti con scadenza (concordata o, se manca, prevista) da oggi al numero di giorni scelto, non ancora consegnati/ricevuti: evidenziati nella tabella' },
     prossimeTitolo = h('span', { class: 'prossime-titolo' }), prossimeRange, prossimeGiorni = h('span', { class: 'prossime-gg' }), prossimeBtn);
-  countEl = h('span', { class: 'muted small' });
+  countEl = h('span', { class: 'muted small count', title: 'Voci mostrate con i filtri attuali, su tutte quelle della scheda' });
   selEl = h('span', { class: 'small sel-count' });
   bulkEl = h('span', { class: 'bulk' },
     h('button', { class: 'secondary small', onclick: doBulkEdit }, 'Modifica…'),
@@ -231,22 +231,23 @@ function buildShell(): void {
       h('div', { class: 'brand' }, 'Codex'),
       titleEl,
       h('button', { class: 'secondary small', onclick: openSettings }, 'Impostazioni'),
+      h('div', { class: 'tabs' }, tabBtn.uscita!, tabBtn.ingresso!, tabBtn.spedizioni!),
       h('span', { class: 'spacer' }),
       userBtn,
     ),
-    h('div', { class: 'tabs' }, tabBtn.uscita!, tabBtn.ingresso!, tabBtn.spedizioni!),
     h('div', { class: 'toolbar' },
       h('button', { class: 'primary', onclick: chooseShipment, title: 'Scegli la cartella di una consegna o ricezione' }, 'Registra spedizione…'),
       h('button', { class: 'secondary', onclick: chooseExcel }, 'Importa Excel…'),
       h('button', { class: 'secondary', onclick: doExport }, 'Esporta Excel'),
       h('button', { class: 'secondary', onclick: doRefresh, title: 'Rilegge il registro, comprese le modifiche degli altri utenti' }, 'Aggiorna'),
       search,
+      countEl,
       aperteLbl,
       h('button', { class: 'link', onclick: () => { voci.clearHeaderFilters(); sped.clearHeaderFilters(); search.value = ''; voci.setRicerca(''); sped.setRicerca(''); } }, 'Azzera filtri'),
       colonneBtn = h('button', { class: 'secondary small', onclick: openColonne, title: 'Scegli le colonne da mostrare; per spostarle trascina l\'intestazione' }, 'Colonne…'),
       prossimeEl,
       h('span', { class: 'spacer' }),
-      bulkEl, selEl, countEl,
+      bulkEl, selEl,
     ),
     content,
     h('div', { class: 'drop-overlay' }, h('div', {}, 'Rilascia una cartella di spedizione o un file Excel')),
@@ -295,7 +296,7 @@ function setTab(t: Tab, resetDetail = true): void {
 }
 
 function updateSel(n: number): void {
-  selEl.textContent = n ? `${n} selezionate · ` : '';
+  selEl.textContent = n ? `${n} selezionate` : '';
   bulkEl.style.display = n && tab !== 'spedizioni' ? '' : 'none';
 }
 
