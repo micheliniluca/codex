@@ -2,7 +2,7 @@
 import type { Project } from '../project';
 import type { FileRef, Spedizione, Voce, VoceData } from '../model';
 import { getFile } from '../fsroot';
-import { clear, fmtDate, h, toast } from './dom';
+import { clear, conferma, fmtDate, h, toast } from './dom';
 import { pillClass } from './tables';
 import type { PanelLayout } from './layout';
 
@@ -15,6 +15,7 @@ export interface DetailActions {
   saveRevNote: (voceId: string, rev: string, note: string) => Promise<void>;
   openVoce: (id: string) => void;
   openSpedizione: (id: string) => void;
+  annullaRegistrazione: (entryId: string, annullata: boolean) => Promise<void>;
 }
 
 /** Parametri del visualizzatore PDF di Chrome: niente colonna delle miniature, pagina intera. */
@@ -36,6 +37,8 @@ export class DetailPanel {
   private details!: HTMLElement;
   private fileLabel!: HTMLElement;
   private current: FileRef | null = null;
+  /** Voce o spedizione mostrata, per riaprirla con i dati aggiornati. */
+  private aperta: { tipo: 'voce' | 'spedizione'; id: string } | null = null;
   private btnPos!: HTMLButtonElement;
   private btnMax!: HTMLButtonElement;
   /** Scheda mostrata: all'avvio l'anteprima; poi resta quella scelta passando da una voce all'altra. */
@@ -50,6 +53,7 @@ export class DetailPanel {
   empty(): void {
     this.revoke();
     this.current = null;
+    this.aperta = null;
     clear(this.el);
     this.el.append(h('div', { class: 'preview-empty' }, 'Seleziona una voce o una spedizione per vedere dettagli, storico e anteprima.'));
   }
@@ -132,6 +136,7 @@ export class DetailPanel {
 
   showVoce(v: Voce): void {
     const p = this.project();
+    this.aperta = { tipo: 'voce', id: v.id };
     const stati = [...new Set([...p.config.stati, v.stato])];
     const inp = (val: string, type = 'text') => h('input', { type, value: val });
     const f = {
@@ -250,8 +255,29 @@ export class DetailPanel {
 
   /* ------------------------------------------------------------ spedizione */
 
+  /** Mostra di nuovo la voce o la spedizione aperta, con i dati aggiornati (es. dopo un annullamento). */
+  riapri(): void {
+    const st = this.project().state;
+    if (this.aperta?.tipo === 'voce') { const v = st.voci.get(this.aperta.id); if (v) this.showVoce(v); else this.empty(); }
+    else if (this.aperta?.tipo === 'spedizione') { const s = st.spedizioni.get(this.aperta.id); if (s) this.showSpedizione(s); else this.empty(); }
+  }
+
   showSpedizione(s: Spedizione): void {
     const p = this.project();
+    this.aperta = { tipo: 'spedizione', id: s.id };
+    // codici delle voci create da questa registrazione: se è annullata, le voci possono non esserci più
+    const codici = new Map((p.entry(s.entryId)?.events ?? []).flatMap(e => (e.type === 'voce' && e.fields.codice ? [[e.id, e.fields.codice] as const] : [])));
+    const quando = (iso: string) => new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+    const annullaBtn = h('button', {
+      class: 'danger small', title: 'La spedizione non conterà più; i documenti non vengono toccati e si può ripristinare',
+      onclick: async () => {
+        const ok = await conferma('Annulla registrazione', h('div', {},
+          h('p', {}, `La ${s.risposta ? 'risposta del cliente' : 'spedizione'} del ${fmtDate(s.data)} («${s.oggetto}») non conterà più: date di consegna, revisioni ed esiti tornano come prima della registrazione.`),
+          h('p', {}, 'Le voci create con questa registrazione e non usate altrove vengono nascoste. I documenti nelle cartelle non vengono toccati.'),
+          h('p', { class: 'muted' }, 'La registrazione resta nel registro, barrata: si può ripristinare in qualunque momento.')), 'Annulla registrazione');
+        if (ok) await this.actions.annullaRegistrazione(s.entryId, true);
+      },
+    }, 'Annulla registrazione');
     const firstPdf = s.items.flatMap(i => i.files).find(x => x.ext === 'pdf');
     this.layout(h('div', {},
       h('div', { class: 'title-row' },
@@ -260,16 +286,19 @@ export class DetailPanel {
         s.controparte ? h('span', { class: 'pill tag' }, s.controparte) : null,
       ),
       h('p', { class: 'doc-title' }, s.oggetto),
+      s.annullata ? h('div', { class: 'callout warn annullata' },
+        h('span', {}, `Registrazione annullata il ${quando(s.annullata.il)} da ${s.annullata.da}: non conta per date, revisioni ed esiti.`),
+        h('button', { class: 'secondary small', onclick: () => void this.actions.annullaRegistrazione(s.entryId, false) }, 'Ripristina')) : null,
       h('dl', { class: 'facts' },
         h('dt', {}, 'Cartella'), h('dd', {}, h('button', { class: 'link small', onclick: () => this.copy(p.fullPath(s.cartella)) }, s.cartella)),
-        h('dt', {}, 'Registrata'), h('dd', {}, `${new Date(s.registrataIl).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })} · ${s.registrataDa}`),
+        h('dt', {}, 'Registrata'), h('dd', {}, h('span', {}, `${quando(s.registrataIl)} · ${s.registrataDa} `), s.annullata ? null : annullaBtn),
       ),
       h('h3', {}, `Documenti (${s.items.length})`),
       h('div', { class: 'revs-list' }, s.items.map(it => {
         const v = p.state.voci.get(it.voceId);
         return h('div', { class: 'rev-block' },
           h('div', { class: 'row' },
-            h('button', { class: 'link mono', onclick: () => this.actions.openVoce(it.voceId) }, v?.codice ?? '(voce rimossa)'),
+            h('button', { class: 'link mono', onclick: () => this.actions.openVoce(it.voceId) }, v?.codice ?? codici.get(it.voceId) ?? '(voce rimossa)'),
             h('span', { class: 'pill rev' }, it.rev),
             it.esito ? h('span', { class: 'pill esito' }, it.esito) : null,
             h('span', { class: 'small muted ellipsis' }, v?.titolo ?? ''),

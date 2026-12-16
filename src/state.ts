@@ -49,6 +49,7 @@ function addStoria(v: Voce | undefined, e: JournalEntry, testo: string): void {
 
 function apply(s: State, ev: CodexEvent, e: JournalEntry): void {
   switch (ev.type) {
+    case 'annulla': return;
     case 'voce': {
       let v = s.voci.get(ev.id);
       const nuova = !v;
@@ -81,7 +82,7 @@ function apply(s: State, ev: CodexEvent, e: JournalEntry): void {
       if (s.spedizioni.has(ev.id)) return;
       s.spedizioni.set(ev.id, {
         ...structuredClone(ev.data), id: ev.id, items: structuredClone(ev.items), allegati: structuredClone(ev.allegati),
-        registrataDa: e.user, registrataIl: e.at,
+        registrataDa: e.user, registrataIl: e.at, entryId: e.id,
       });
       return;
     }
@@ -115,6 +116,7 @@ export function giorni(a: string, b: string): number {
 function derive(s: State, oggi: string): void {
   const sped = [...s.spedizioni.values()].sort((a, b) => a.data.localeCompare(b.data) || a.registrataIl.localeCompare(b.registrataIl));
   for (const sp of sped) {
+    if (sp.annullata) continue;
     for (const it of sp.items) {
       const v = s.voci.get(it.voceId);
       if (!v) continue;
@@ -164,9 +166,59 @@ export function todayIso(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** Voci citate da un evento (create, modificate, consegnate…). */
+function vociDi(ev: CodexEvent): string[] {
+  switch (ev.type) {
+    case 'voce': case 'voce-rimossa': return [ev.id];
+    case 'spedizione': return ev.items.map(i => i.voceId);
+    case 'revisione': return [ev.voceId];
+    default: return [];
+  }
+}
+
+/** File del journal annullati: per ognuno vale l'ultimo annulla/ripristina, in ordine canonico. */
+export function annullati(entries: JournalEntry[]): Map<string, { da: string; il: string }> {
+  const out = new Map<string, { da: string; il: string }>();
+  for (const e of sortEntries(entries)) for (const ev of e.events) {
+    if (ev.type !== 'annulla') continue;
+    if (ev.annullata) out.set(ev.entryId, { da: e.user, il: e.at }); else out.delete(ev.entryId);
+  }
+  return out;
+}
+
 export function buildState(entries: JournalEntry[], oggi = todayIso()): State {
   const s: State = { voci: new Map(), spedizioni: new Map() };
-  for (const e of sortEntries(entries)) for (const ev of e.events) apply(s, ev, e);
+  const ordinati = sortEntries(entries);
+  const annullate = annullati(ordinati);
+  // voci ancora usate da registrazioni valide: se le aveva create una registrazione annullata, si tengono
+  // (solo i dati con cui erano state create), altrimenti quelle registrazioni resterebbero senza voce
+  const usate = new Set<string>();
+  for (const e of ordinati) if (!annullate.has(e.id)) for (const ev of e.events) for (const id of vociDi(ev)) usate.add(id);
+  for (const e of ordinati) {
+    const ann = annullate.get(e.id);
+    for (const ev of e.events) {
+      if (!ann) { apply(s, ev, e); continue; }
+      if (ev.type === 'voce' && !s.voci.has(ev.id) && usate.has(ev.id)) apply(s, ev, e);
+      // la spedizione annullata resta in elenco, segnata, per poterla ripristinare
+      if (ev.type === 'spedizione' && !s.spedizioni.has(ev.id)) {
+        apply(s, ev, e);
+        s.spedizioni.get(ev.id)!.annullata = ann;
+      }
+    }
+  }
+  // nello storico delle voci coinvolte: chi ha annullato o ripristinato e quando
+  const perId = new Map(ordinati.map(e => [e.id, e]));
+  for (const e of ordinati) for (const ev of e.events) {
+    if (ev.type !== 'annulla') continue;
+    const t = perId.get(ev.entryId);
+    if (!t) continue;
+    const quando = new Date(t.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+    const testo = `${ev.annullata ? 'Annullata' : 'Ripristinata'} la registrazione del ${quando} di ${t.user}${t.descrizione ? ' – ' + t.descrizione : ''}`;
+    for (const id of new Set(t.events.flatMap(vociDi))) {
+      const v = s.voci.get(id);
+      if (v) v.storico.push({ at: e.at, user: e.user, testo });
+    }
+  }
   derive(s, oggi);
   return s;
 }

@@ -361,7 +361,14 @@ export class SpedizioniTable extends BaseTable<Spedizione> {
   constructor(el: HTMLElement, opts: Opts<Spedizione>) {
     super(el, [
       date('Data', 'data'),
-      list('Direzione', 'direzione', { width: 110, formatter: c => ((c.getRow().getData() as Spedizione).risposta ? '↩ risposta' : c.getValue() === 'uscita' ? '↗ uscita' : '↘ ingresso') }),
+      list('Direzione', 'direzione', {
+        width: 120, formatter: c => {
+          const s = c.getRow().getData() as Spedizione;
+          // registrazione annullata: riga barrata, resta in elenco per poterla ripristinare
+          c.getRow().getElement().classList.toggle('annullata', !!s.annullata);
+          return s.annullata ? '✕ annullata' : s.risposta ? '↩ risposta' : c.getValue() === 'uscita' ? '↗ uscita' : '↘ ingresso';
+        },
+      }),
       list('Controparte', 'controparte', { width: 120 }),
       text('Oggetto', 'oggetto', { minWidth: 280 }),
       { title: 'Documenti', field: 'items', width: 100, hozAlign: 'right', sorter: (a: unknown[], b: unknown[]) => a.length - b.length, formatter: c => String((c.getValue() as unknown[]).length) },
@@ -371,6 +378,6 @@ export class SpedizioniTable extends BaseTable<Spedizione> {
   }
 
   protected haystack(s: Spedizione): string {
-    return [s.data, s.controparte, s.oggetto, s.cartella, s.note, ...s.allegati.map(f => f.name)].join(' ');
+    return [s.data, s.controparte, s.oggetto, s.cartella, s.note, s.annullata ? 'annullata' : '', ...s.allegati.map(f => f.name)].join(' ');
   }
 }

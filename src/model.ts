@@ -70,7 +70,12 @@ export type CodexEvent =
   | { type: 'spedizione-modificata'; id: string; fields: Partial<SpedizioneData> }
   | { type: 'spedizione-rimossa'; id: string }
   /** Note o data di una revisione (anche una revisione registrata a mano, senza spedizione). */
-  | { type: 'revisione'; voceId: string; rev: string; fields: { data?: string; note?: string } };
+  | { type: 'revisione'; voceId: string; rev: string; fields: { data?: string; note?: string } }
+  /**
+   * Annulla (annullata = true) o ripristina (false) tutte le modifiche di un file del journal, es. una spedizione
+   * registrata per errore. Il file resta: vale l'ultimo annulla/ripristina, e lo storico mostra chi e quando.
+   */
+  | { type: 'annulla'; entryId: string; annullata: boolean };
 
 /** Un file del journal: gruppo di eventi scritti insieme da un utente. */
 export interface JournalEntry {
@@ -142,6 +147,10 @@ export interface Spedizione extends SpedizioneData {
   allegati: FileRef[];
   registrataDa: string;
   registrataIl: string;
+  /** File del journal che l'ha registrata: serve per annullarla. */
+  entryId: string;
+  /** Registrazione annullata: la spedizione resta visibile (per ripristinarla) ma non conta più. */
+  annullata?: { da: string; il: string };
 }
 
 /* ---------------------------------------------------------------- configurazione */

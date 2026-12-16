@@ -7,7 +7,7 @@ import { chiaveDa, nuovaColonna } from './colonne';
 import { exportWorkbook } from './excel';
 import { todayIso } from './state';
 import { campiCodifica, campiVoce } from './naming';
-import { alertBox, clear, h, modal, prompt, toast } from './ui/dom';
+import { alertBox, clear, conferma, h, modal, prompt, toast } from './ui/dom';
 import { SpedizioniTable, VociTable } from './ui/tables';
 import { DetailPanel } from './ui/detail';
 import { importExcel } from './ui/import-excel';
@@ -109,6 +109,8 @@ let vociHost: HTMLElement, spedHost: HTMLElement, aperteLbl: HTMLElement, colonn
 /** Indicatore "prossime consegne": slider dei giorni, conteggio e filtro "solo queste". */
 let prossimeEl: HTMLElement, prossimeTitolo: HTMLElement, prossimeGiorni: HTMLElement, prossimeBtn: HTMLButtonElement, prossimeRange: HTMLInputElement;
 let soloProssime = false;
+/** Registrazioni fatte da questo utente in questa sessione, dalla più vecchia: Ctrl+Z annulla l'ultima. */
+const fatte: string[] = [];
 
 function aggiornaProssime(): void {
   if (!prossimeEl) return;
@@ -264,12 +266,21 @@ function buildShell(): void {
     onFiltered: updateCount,
   });
   detail = new DetailPanel(detailEl, () => project!, {
-    saveVoce: async (id, fields) => { await write([{ type: 'voce', id, fields }], 'Modifica dal sito'); reopenVoce(id); },
+    saveVoce: async (id, fields) => { fatto('Voce salvata', await write([{ type: 'voce', id, fields }], 'Modifica dal sito')); reopenVoce(id); },
     saveRevNote: async (voceId, rev, note) => { await write([{ type: 'revisione', voceId, rev, fields: { note } }], 'Modifica dal sito'); },
     openVoce: id => { const v = project?.state.voci.get(id); if (v) { setTab(v.direzione); detail.showVoce(v); } },
     openSpedizione: id => { const s = project?.state.spedizioni.get(id); if (s) { setTab('spedizioni', false); detail.showSpedizione(s); } },
+    annullaRegistrazione: (entryId, annullata) => annulla(entryId, annullata),
   }, panel);
   installDrop();
+  // Ctrl+Z fuori dai campi di testo (lì resta l'annulla del browser) e senza finestre aperte
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+    const t = e.target as HTMLElement;
+    if (t.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    void ctrlZ();
+  });
   setTab(tab, false);
 }
 
@@ -315,7 +326,7 @@ async function refreshView(): Promise<void> {
   const ritardi = (d: Direzione) => vs.filter(v => v.direzione === d && v.puntualita === 'MANCANTE').length;
   tabBtn.uscita!.textContent = `↗ In uscita (${vs.filter(v => v.direzione === 'uscita').length})`;
   tabBtn.ingresso!.textContent = `↘ In ingresso (${vs.filter(v => v.direzione === 'ingresso').length})`;
-  tabBtn.spedizioni!.textContent = `✉ Spedizioni (${project.state.spedizioni.size})`;
+  tabBtn.spedizioni!.textContent = `✉ Spedizioni (${[...project.state.spedizioni.values()].filter(s => !s.annullata).length})`;
   for (const d of ['uscita', 'ingresso'] as Direzione[]) if (ritardi(d)) tabBtn[d]!.append(h('span', { class: 'pill p-mancante', title: 'Scadute e non ancora consegnate/ricevute' }, String(ritardi(d))));
   // campi della codifica (progetto, gruppo, disegno…) ricavati dai nomi dei file o dal codice: una colonna ciascuno
   const profili = project.config.profili;
@@ -329,14 +340,16 @@ async function refreshView(): Promise<void> {
   updateCount();
 }
 
-/** Scrive eventi nel registro, rileggendo prima le modifiche degli altri. */
-async function write(events: CodexEvent[], descrizione: string): Promise<void> {
-  if (!project || !events.length) return;
+/** Scrive eventi nel registro, rileggendo prima le modifiche degli altri. Restituisce l'id del file scritto. */
+async function write(events: CodexEvent[], descrizione: string): Promise<string> {
+  if (!project || !events.length) return '';
   try {
     await grantWrite();
-    await project.append(user, events, descrizione);
+    const id = await project.append(user, events, descrizione);
+    if (id && !events.some(e => e.type === 'annulla')) fatte.push(id);
     await project.refresh();
     await refreshView();
+    return id;
   } catch (e) {
     toast('Salvataggio non riuscito: ' + (e as Error).message, 'err');
     throw e;
@@ -358,6 +371,42 @@ async function grantWrite(): Promise<void> {
     onBeforeClose: async v => { if (v) await project!.ensureWrite(); return true; },
   });
   if (!ok) throw new Error('Salvataggio annullato: permesso di scrittura non concesso');
+}
+
+/** Messaggio di conferma con il pulsante «Annulla» (stesso effetto di Ctrl+Z subito dopo). */
+function fatto(testo: string, entryId: string): void {
+  if (entryId) toast(testo, 'ok', undefined, { label: 'Annulla', run: () => void annulla(entryId, true) });
+}
+
+/** Annulla o ripristina una registrazione: scrive un nuovo file nel registro, quello originale resta. */
+async function annulla(entryId: string, annullata: boolean): Promise<void> {
+  if (!project) return;
+  const e = project.entry(entryId);
+  const cosa = e?.descrizione ? `«${e.descrizione}»` : 'la registrazione';
+  try {
+    await write([{ type: 'annulla', entryId, annullata }], `${annullata ? 'Annullata' : 'Ripristinata'} ${e?.descrizione ?? 'registrazione'}`);
+  } catch { return; }
+  const i = fatte.lastIndexOf(entryId);
+  if (annullata && i >= 0) fatte.splice(i, 1);
+  // ripristinata una propria registrazione di questa sessione: Ctrl+Z la può di nuovo annullare
+  else if (!annullata && i < 0 && e?.user === user) fatte.push(entryId);
+  detail.riapri();
+  toast(`${annullata ? 'Annullata' : 'Ripristinata'} ${cosa}`, 'ok', undefined,
+    { label: annullata ? 'Ripristina' : 'Annulla', run: () => void annulla(entryId, !annullata) });
+}
+
+/** Ctrl+Z: annulla l'ultima registrazione fatta da questo utente in questa sessione, dopo conferma. */
+async function ctrlZ(): Promise<void> {
+  if (!project) return;
+  const id = fatte[fatte.length - 1];
+  const e = id ? project.entry(id) : undefined;
+  if (!id || !e) {
+    toast('Niente da annullare: Ctrl+Z annulla le tue registrazioni di questa sessione. Per le altre usa «Annulla registrazione» nella scheda della spedizione.', 'info', 6000);
+    return;
+  }
+  const ora = new Date(e.at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  if (!(await conferma('Annulla l\'ultima operazione', `Annullare «${e.descrizione ?? 'registrazione'}» delle ${ora}? Si potrà ripristinare.`, 'Annulla operazione'))) return;
+  await annulla(id, true);
 }
 
 async function doRefresh(): Promise<void> {
@@ -393,10 +442,10 @@ async function doShipment(dir: FileSystemDirectoryHandle): Promise<void> {
   await project.refresh();
   const r = await registerShipment(project, dir, tab === 'ingresso' ? 'ingresso' : 'uscita');
   if (!r) return;
-  await write(r.events, r.descrizione);
+  const id = await write(r.events, r.descrizione);
   const n = r.events.filter(e => e.type === 'spedizione').reduce((k, e) => k + (e.type === 'spedizione' ? e.items.length : 0), 0);
   const risposta = r.events.some(e => e.type === 'spedizione' && e.data.risposta);
-  toast(risposta ? `Risposta del cliente registrata: ${n} documenti commentati` : `Spedizione registrata: ${n} documenti`, 'ok');
+  fatto(risposta ? `Risposta del cliente registrata: ${n} documenti commentati` : `Spedizione registrata: ${n} documenti`, id);
   setTab('spedizioni');
 }
 
@@ -414,8 +463,7 @@ async function doImport(file: File): Promise<void> {
   if (!r) return;
   await grantWrite();
   await project.saveConfig({ ...project.config, mappaturaExcel: r.mapping });
-  await write(r.events, r.descrizione);
-  toast(`Import completato: ${r.events.length} voci aggiornate`, 'ok');
+  fatto(`Import completato: ${r.events.length} voci aggiornate`, await write(r.events, r.descrizione));
 }
 
 async function doExport(): Promise<void> {
@@ -440,8 +488,7 @@ async function doBulkEdit(): Promise<void> {
   const events = await bulkEdit(sel, project.config.stati, project.config.colonne);
   if (!events) return;
   if (!events.length) { toast('Nessuna voce cambiata: i valori erano già quelli indicati'); return; }
-  await write(events, 'Modifica multipla dal sito');
-  toast(`${events.length} voci modificate`, 'ok');
+  fatto(`${events.length} voci modificate`, await write(events, 'Modifica multipla dal sito'));
 }
 
 async function doExportSelected(): Promise<void> {

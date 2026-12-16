@@ -142,8 +142,12 @@ export class Project {
   }
 
   /** Scrive un nuovo file nel journal (mai sovrascritto) e aggiorna lo stato locale. */
-  async append(user: string, events: CodexEvent[], descrizione?: string): Promise<void> {
-    if (!events.length) return;
+  /** File del journal per id (per descrivere o annullare una registrazione). */
+  entry(id: string): JournalEntry | undefined { return this.entries.get(id); }
+
+  /** Restituisce l'id del file scritto (vuoto se non c'era niente da scrivere). */
+  async append(user: string, events: CodexEvent[], descrizione?: string): Promise<string> {
+    if (!events.length) return '';
     await this.ensureWrite();
     const now = new Date();
     const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
@@ -152,5 +156,6 @@ export class Project {
     await writeJson(await this.journalDir(), `${id}.json`, entry);
     this.entries.set(id, entry);
     this.state = buildState([...this.entries.values()]);
+    return id;
   }
 }

@@ -197,6 +197,11 @@ label.check { display: inline-flex; align-items: center; gap: 4px; font-size: 13
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.ok { background: #1d5e35; }
 #toast.err { background: #8e1f19; }
+#toast.con-azione.show { pointer-events: auto; display: flex; align-items: center; gap: 14px; }
+.toast-azione { background: transparent; border: 1px solid rgba(255,255,255,.6); color: #fff; padding: 3px 10px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+.toast-azione:hover { background: rgba(255,255,255,.15); }
+.tabulator-row.annullata .tabulator-cell { color: var(--muted); text-decoration: line-through; }
+.callout.annullata { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
 
 @media (max-width: 900px) {
   .content { flex-direction: column; }

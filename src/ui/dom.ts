@@ -56,6 +56,12 @@ export async function alertBox(title: string, text: string | Node): Promise<void
   await modal({ title, body: typeof text === 'string' ? h('p', {}, text) : text, buttons: [{ label: 'OK', value: true, primary: true }], cancelValue: true });
 }
 
+/** Domanda sì/no; restituisce true se l'utente conferma. */
+export async function conferma(title: string, text: string | Node, ok = 'OK'): Promise<boolean> {
+  return modal({ title, body: typeof text === 'string' ? h('p', {}, text) : text, cancelValue: false,
+    buttons: [{ label: 'Indietro', value: false }, { label: ok, value: true, primary: true }] });
+}
+
 export async function prompt(title: string, label: string, value = ''): Promise<string | null> {
   const input = h('input', { type: 'text', value });
   const body = h('label', { class: 'field' }, h('span', {}, label), input);
@@ -66,13 +72,16 @@ export async function prompt(title: string, label: string, value = ''): Promise<
 }
 
 let toastTimer: number | undefined;
-export function toast(text: string, kind: 'ok' | 'err' | 'info' = 'info', ms?: number): void {
+/** Messaggio in basso; con `azione` mostra un pulsante (es. Annulla) e resta visibile più a lungo. */
+export function toast(text: string, kind: 'ok' | 'err' | 'info' = 'info', ms?: number, azione?: { label: string; run: () => void }): void {
   let el = document.getElementById('toast');
   if (!el) { el = h('div', { id: 'toast' }); document.body.append(el); }
-  el.className = 'show ' + kind;
+  el.className = 'show ' + kind + (azione ? ' con-azione' : '');
   el.textContent = text;
+  const nascondi = () => el!.classList.remove('show');
+  if (azione) el.append(h('button', { class: 'toast-azione', onclick: () => { clearTimeout(toastTimer); nascondi(); azione.run(); } }, azione.label));
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => el!.classList.remove('show'), ms ?? (kind === 'err' ? 6000 : 3000));
+  toastTimer = window.setTimeout(nascondi, ms ?? (azione ? 10000 : kind === 'err' ? 6000 : 3000));
 }
 
 export function todayIso(): string {

@@ -31,7 +31,7 @@ export async function registerShipment(project: Project, dir: FileSystemDirector
     await alertBox('Registra spedizione', `La cartella «${dir.name}» non è dentro la cartella del progetto: Codex può registrare solo documenti del progetto aperto.`);
     return null;
   }
-  const gia = [...project.state.spedizioni.values()].find(s => s.cartella.toLowerCase() === rel.toLowerCase());
+  const gia = [...project.state.spedizioni.values()].find(s => !s.annullata && s.cartella.toLowerCase() === rel.toLowerCase());
   const files = await listFiles(dir, rel);
   if (!files.length) { await alertBox('Registra spedizione', 'La cartella è vuota.'); return null; }
 

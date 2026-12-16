@@ -84,6 +84,10 @@ function event(x: unknown): CodexEvent | undefined {
     }
     case 'spedizione-modificata': return id ? { type: 'spedizione-modificata', id, fields: spedizioneData(x.fields, true) ?? {} } : undefined;
     case 'spedizione-rimossa': return id ? { type: 'spedizione-rimossa', id } : undefined;
+    case 'annulla': {
+      const entryId = str(x.entryId);
+      return entryId && typeof x.annullata === 'boolean' ? { type: 'annulla', entryId, annullata: x.annullata } : undefined;
+    }
     case 'revisione': {
       const voceId = str(x.voceId), rev = str(x.rev);
       if (!voceId || rev === undefined || !isObj(x.fields)) return undefined;
