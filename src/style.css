@@ -307,6 +307,28 @@ body.resizing iframe { pointer-events: none; }
 .tabulator-row.riga-scaduta .tabulator-cell:first-child { box-shadow: inset 5px 0 0 #c62828; }
 .prossime .prossime-scadute { color: #c62828; background: #fdecec; border-color: #c62828; font-weight: 600; font-variant-numeric: tabular-nums; }
 .prossime .prossime-scadute.attivo { background: #c62828; color: #fff; }
+.prossime .prossime-cal { padding: 2px 8px; }
+.prossime .prossime-giorno { background: var(--accent, #2f5d9e); border-color: var(--accent, #2f5d9e); color: #fff; font-weight: 600; }
+
+/* calendario delle consegne */
+.calendario { position: absolute; z-index: 50; width: 330px; padding: 12px; background: #fff; border: 1px solid var(--line, #d9dee8); border-radius: 10px; box-shadow: 0 8px 24px rgba(20, 30, 50, .14); font-size: 13px; }
+.cal-testa { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cal-titolo { font-weight: 600; text-transform: capitalize; }
+.cal-nav { width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; background: none; border: 1px solid var(--line, #d9dee8); border-radius: 6px; cursor: pointer; }
+.cal-griglia { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.cal-gs { text-align: center; font-size: 11px; color: var(--muted); padding-bottom: 2px; }
+.cal-g { height: 40px; padding: 2px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; background: none; border: 1px solid var(--line, #d9dee8); border-radius: 6px; cursor: pointer; font-size: 12px; font-variant-numeric: tabular-nums; }
+.cal-g:hover:not(.vuoto) { background: #f2f5fa; }
+.cal-g.vuoto { cursor: default; color: var(--muted); border-color: transparent; }
+.cal-g.oggi { font-weight: 700; border-color: var(--gold); }
+.cal-g.scelto { outline: 2px solid var(--accent, #2f5d9e); outline-offset: -1px; }
+.cal-n { min-height: 15px; min-width: 18px; padding: 0 5px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 15px; text-align: center; }
+.cal-n.scaduti { background: #fdecec; color: #c62828; }
+.cal-n.prossimi { background: #fff6dc; color: #8a6100; }
+.cal-n.avanti { background: #eef1f6; color: #4a5568; }
+.cal-totale { margin-top: 8px; }
+.cal-legenda { display: flex; align-items: center; gap: 10px; margin-top: 6px; color: var(--muted); }
+.cal-legenda .link { margin-left: auto; }
 
 /* risposte del cliente: esito di approvazione e commenti per revisione */
 .pill.esito { background: #ece6f7; color: #4b3a7a; }

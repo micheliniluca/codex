@@ -16,6 +16,7 @@ import { editProjectSettings } from './ui/settings';
 import { bulkEdit } from './ui/bulk';
 import { exportSelected } from './ui/export-dialog';
 import { PanelLayout } from './ui/layout';
+import { apriCalendario, chiudiCalendario } from './ui/calendario';
 
 const app = document.getElementById('app')!;
 const DEV = import.meta.env.DEV && new URLSearchParams(location.search).has('dev');
@@ -118,9 +119,11 @@ let countEl: HTMLElement, selEl: HTMLElement, titleEl: HTMLElement, bulkEl: HTML
 const tabBtn: Partial<Record<Tab, HTMLButtonElement>> = {};
 let vociHost: HTMLElement, spedHost: HTMLElement, aperteLbl: HTMLElement, colonneBtn: HTMLElement;
 /** Indicatore "prossime consegne": slider dei giorni, conteggio e filtro "solo queste". */
-let prossimeEl: HTMLElement, prossimeTitolo: HTMLElement, prossimeGiorni: HTMLElement, prossimeScadute: HTMLButtonElement, prossimeBtn: HTMLButtonElement, prossimeRange: HTMLInputElement;
+let prossimeEl: HTMLElement, prossimeTitolo: HTMLElement, prossimeGiorni: HTMLElement, prossimeScadute: HTMLButtonElement, prossimeCal: HTMLButtonElement, prossimeGiorno: HTMLButtonElement, prossimeBtn: HTMLButtonElement, prossimeRange: HTMLInputElement;
 let soloProssime = false;
 let soloScadute = false;
+/** Giorno scelto nel calendario delle consegne (aaaa-mm-gg, '' = nessuno). */
+let giornoScelto = '';
 /** Registrazioni fatte da questo utente in questa sessione, dalla più vecchia: Ctrl+Z annulla l'ultima. */
 const fatte: string[] = [];
 
@@ -131,7 +134,7 @@ function aggiornaProssime(): void {
   prossimeTitolo.textContent = uscita ? 'Prossime consegne' : 'Prossime ricezioni';
   prossimeGiorni.textContent = gg ? `entro ${gg} ${gg === 1 ? 'giorno' : 'giorni'}` : 'spento';
   if (!gg) soloProssime = false;
-  voci.setProssime(gg, soloProssime, soloScadute);
+  voci.setProssime(gg, soloProssime, soloScadute, giornoScelto);
   const { prossime, scadute } = voci.contaProssime();
   const n = gg ? prossime : 0;
   prossimeBtn.textContent = `${n} ${n === 1 ? 'documento' : 'documenti'}`;
@@ -144,7 +147,29 @@ function aggiornaProssime(): void {
   prossimeScadute.title = soloScadute ? 'Mostra di nuovo tutte le voci'
     : `Mostra solo i documenti ${uscita ? 'non ancora consegnati' : 'non ancora ricevuti'} con la data (concordata o prevista) già passata (in rosso nella tabella)`;
   prossimeScadute.style.display = scadute ? '' : 'none';
+  prossimeCal.title = `Calendario: quanti documenti ${uscita ? 'da consegnare' : 'da ricevere'} ci sono in ogni giorno; cliccando un giorno si vedono solo quelli`;
+  prossimeGiorno.style.display = giornoScelto ? '' : 'none';
+  if (giornoScelto) {
+    const [a, m, g] = giornoScelto.split('-').map(Number);
+    prossimeGiorno.textContent = `${new Date(a, m - 1, g).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })} ✕`;
+    prossimeGiorno.title = `Mostra solo i documenti ${uscita ? 'da consegnare' : 'da ricevere'} con scadenza ${new Date(a, m - 1, g).toLocaleDateString('it-IT')}: clicca per togliere il filtro`;
+  }
   prossimeEl.style.display = tab === 'spedizioni' ? 'none' : '';
+}
+
+/** Data a `gg` giorni da oggi (aaaa-mm-gg). */
+function traGiorni(gg: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + gg);
+  return todayIso(d);
+}
+
+function apriCalendarioConsegne(): void {
+  const gg = Number(prossimeRange.value);
+  apriCalendario(prossimeCal, {
+    conteggi: voci.perGiorno(), oggi: todayIso(), limite: gg ? traGiorni(gg) : '', scelto: giornoScelto,
+    onScegli: d => { giornoScelto = d; if (d) { soloProssime = false; soloScadute = false; } aggiornaProssime(); },
+  });
 }
 
 /** Elenco delle colonne da spuntare; le modifiche si applicano subito e restano per questo progetto. */
@@ -221,10 +246,12 @@ function buildShell(): void {
   aperteLbl = h('label', { class: 'toggle', title: 'Nasconde le voci già consegnate/ricevute e quelle N/A' }, aperte, 'Solo da fare');
   prossimeRange = h('input', { type: 'range', min: '0', max: '90', step: '1', value: lsGet(LS.prossime) ?? '14', 'aria-label': 'Giorni da oggi' }) as HTMLInputElement;
   prossimeRange.addEventListener('input', () => { lsSet(LS.prossime, prossimeRange.value); aggiornaProssime(); });
-  prossimeBtn = h('button', { class: 'chip prossime-n', onclick: () => { soloProssime = !soloProssime; if (soloProssime) soloScadute = false; aggiornaProssime(); } }) as HTMLButtonElement;
-  prossimeScadute = h('button', { class: 'chip prossime-scadute', onclick: () => { soloScadute = !soloScadute; if (soloScadute) soloProssime = false; aggiornaProssime(); } }) as HTMLButtonElement;
+  prossimeBtn = h('button', { class: 'chip prossime-n', onclick: () => { soloProssime = !soloProssime; if (soloProssime) { soloScadute = false; giornoScelto = ''; } aggiornaProssime(); } }) as HTMLButtonElement;
+  prossimeScadute = h('button', { class: 'chip prossime-scadute', onclick: () => { soloScadute = !soloScadute; if (soloScadute) { soloProssime = false; giornoScelto = ''; } aggiornaProssime(); } }) as HTMLButtonElement;
+  prossimeCal = h('button', { class: 'chip prossime-cal', 'aria-label': 'Calendario delle consegne', onclick: apriCalendarioConsegne }, '📅') as HTMLButtonElement;
+  prossimeGiorno = h('button', { class: 'chip prossime-giorno attivo', onclick: () => { giornoScelto = ''; aggiornaProssime(); } }) as HTMLButtonElement;
   prossimeEl = h('div', { class: 'prossime', title: 'Documenti con scadenza (concordata o, se manca, prevista) da oggi al numero di giorni scelto, non ancora consegnati/ricevuti: evidenziati nella tabella' },
-    prossimeTitolo = h('span', { class: 'prossime-titolo' }), prossimeRange, prossimeGiorni = h('span', { class: 'prossime-gg' }), prossimeBtn, prossimeScadute);
+    prossimeTitolo = h('span', { class: 'prossime-titolo' }), prossimeRange, prossimeGiorni = h('span', { class: 'prossime-gg' }), prossimeBtn, prossimeScadute, prossimeCal, prossimeGiorno);
   countEl = h('span', { class: 'muted small count', title: 'Voci mostrate con i filtri attuali, su tutte quelle della scheda' });
   selEl = h('span', { class: 'small sel-count' });
   bulkEl = h('span', { class: 'bulk' },
@@ -310,6 +337,7 @@ function reopenVoce(id: string): void {
 }
 
 function setTab(t: Tab, resetDetail = true): void {
+  if (t !== tab) { giornoScelto = ''; chiudiCalendario(); }
   tab = t;
   lsSet(LS.tab, t);
   for (const [k, b] of Object.entries(tabBtn)) b!.classList.toggle('active', k === t);

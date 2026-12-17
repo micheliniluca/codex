@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildState, inScadenza, scaduta } from '../src/state';
+import { buildState, daFare, inScadenza, scaduta } from '../src/state';
 import type { JournalEntry } from '../src/model';
 
 const oggi = '2026-12-11';
@@ -39,5 +39,15 @@ describe('scaduta', () => {
     expect(scaduta({ puntualita: 'NON ANCORA DOVUTO' })).toBe(false);
     expect(scaduta({ puntualita: 'IN RITARDO' })).toBe(false);
     expect(scaduta({ puntualita: '' })).toBe(false);
+  });
+});
+
+describe('daFare', () => {
+  it('voci non ancora consegnate con una scadenza, dovute o scadute', () => {
+    expect(daFare({ puntualita: 'NON ANCORA DOVUTO' })).toBe(true);
+    expect(daFare({ puntualita: 'MANCANTE' })).toBe(true);
+    expect(daFare({ puntualita: 'IN TEMPO' })).toBe(false);
+    expect(daFare({ puntualita: 'IN RITARDO' })).toBe(false);
+    expect(daFare({ puntualita: '' })).toBe(false);
   });
 });

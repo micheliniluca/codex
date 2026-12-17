@@ -242,6 +242,11 @@ export function inScadenza(v: Pick<Voce, 'puntualita' | 'scadenza'>, oggi: strin
   return gg > 0 && v.puntualita === 'NON ANCORA DOVUTO' && !!v.scadenza && giorni(oggi, v.scadenza) <= gg;
 }
 
+/** Voce ancora da consegnare/ricevere con una scadenza: non ancora dovuta o già scaduta. */
+export function daFare(v: Pick<Voce, 'puntualita'>): boolean {
+  return v.puntualita === 'NON ANCORA DOVUTO' || v.puntualita === 'MANCANTE';
+}
+
 /** Voce scaduta: scadenza (concordata o prevista) passata e non ancora consegnata/ricevuta. */
 export function scaduta(v: Pick<Voce, 'puntualita'>): boolean {
   return v.puntualita === 'MANCANTE';
