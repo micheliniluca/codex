@@ -24,7 +24,7 @@ Registro dei documenti di progetto: lista documenti (LOD) in uscita e in ingress
 
 **Colori**: l'icona a tavolozza accanto alla freccia di ordinamento di ogni colonna colora le righe in base ai valori di quella colonna, con colori casuali (*Rimescola* per cambiarli) o in ordine, dal primo all'ultimo valore (blu → rosso, utile per date e numeri). Lo stesso menu mostra la legenda e toglie i colori; la scelta resta nel browser di ciascun utente, per progetto.
 
-**Prossime consegne**: nella barra degli strumenti uno slider sceglie quanti giorni guardare avanti (0 = spento); l'indicatore mostra quanti documenti della scheda aperta vanno consegnati (o ricevuti) da oggi entro quei giorni, in base alla data concordata o, se manca, alla prevista, e li evidenzia nella tabella con una barra dorata. Cliccando il numero si vedono solo quelli. Le voci già scadute restano escluse: sono quelle segnalate in rosso accanto al nome della scheda.
+**Prossime consegne**: nella barra degli strumenti uno slider sceglie quanti giorni guardare avanti (0 = spento); l'indicatore mostra quanti documenti della scheda aperta vanno consegnati (o ricevuti) da oggi entro quei giorni, in base alla data concordata o, se manca, alla prevista, e li evidenzia nella tabella con una barra dorata. Le voci già scadute e non ancora consegnate/ricevute hanno il testo rosso, sono contate a parte («N scaduti») e restano visibili anche cliccando il numero, che mostra solo le prossime e le scadute.
 
 Un documento può avere più file (es. `DOC33002-A_1.pdf` e `_2.pdf`): restano nella stessa voce e revisione e vengono esportati tutti, in ordine di nome. Se la stessa revisione viene inviata di nuovo, valgono i file dell'ultimo invio; quelli precedenti restano consultabili nella scheda.
 

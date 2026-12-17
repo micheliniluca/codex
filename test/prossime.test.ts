@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildState, inScadenza } from '../src/state';
+import { buildState, inScadenza, scaduta } from '../src/state';
 import type { JournalEntry } from '../src/model';
 
 const oggi = '2026-12-11';
@@ -30,5 +30,14 @@ describe('prossime consegne', () => {
     ], oggi);
     const ids = [...s.voci.values()].filter(v => inScadenza(v, oggi, 7)).map(v => v.codice);
     expect(ids).toEqual(['A']);
+  });
+});
+
+describe('scaduta', () => {
+  it('solo le voci MANCANTE (scadenza passata, non consegnate)', () => {
+    expect(scaduta({ puntualita: 'MANCANTE' })).toBe(true);
+    expect(scaduta({ puntualita: 'NON ANCORA DOVUTO' })).toBe(false);
+    expect(scaduta({ puntualita: 'IN RITARDO' })).toBe(false);
+    expect(scaduta({ puntualita: '' })).toBe(false);
   });
 });

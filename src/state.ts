@@ -236,8 +236,13 @@ export function normCodice(c: string): string {
 
 /**
  * Voce attesa entro `gg` giorni da oggi (oggi e il giorno `gg` compresi): non ancora consegnata/ricevuta, non N/A,
- * con scadenza (concordata o prevista) tra oggi e oggi + gg. Le scadute restano fuori: sono già segnalate come MANCANTE.
+ * con scadenza (concordata o prevista) tra oggi e oggi + gg. Le scadute (MANCANTE) sono gestite a parte da `scaduta`.
  */
 export function inScadenza(v: Pick<Voce, 'puntualita' | 'scadenza'>, oggi: string, gg: number): boolean {
   return gg > 0 && v.puntualita === 'NON ANCORA DOVUTO' && !!v.scadenza && giorni(oggi, v.scadenza) <= gg;
+}
+
+/** Voce scaduta: scadenza (concordata o prevista) passata e non ancora consegnata/ricevuta. */
+export function scaduta(v: Pick<Voce, 'puntualita'>): boolean {
+  return v.puntualita === 'MANCANTE';
 }

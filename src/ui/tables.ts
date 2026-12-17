@@ -5,7 +5,7 @@ import type { ColonnaPersonalizzata, Spedizione, Voce } from '../model';
 import { compareRev } from '../naming';
 import { fmtDate } from './dom';
 import { mappaColori, valoreCampo, type ModoColori } from '../colori';
-import { inScadenza, todayIso } from '../state';
+import { inScadenza, scaduta, todayIso } from '../state';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 export const pillClass = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -145,7 +145,7 @@ export class VociTable extends BaseTable<Voce> {
   constructor(el: HTMLElement, opts: Opts<Voce>) {
     super(el, VociTable.colonneBase(), ['codice', 'asc'], opts, 'Nessuna voce. Importa la LOD da Excel o registra una consegna.');
     this.extraFilter = v => v.direzione === this.direzione && (!this.soloAperte || (v.puntualita !== 'IN TEMPO' && v.puntualita !== 'IN RITARDO' && v.stato.toUpperCase() !== 'N/A'))
-      && (!this.soloProssime || this.prossima(v));
+      && (!this.soloProssime || this.prossima(v) || scaduta(v));
   }
 
   private static colonneBase(): ColumnDefinition[] {
@@ -267,6 +267,7 @@ export class VociTable extends BaseTable<Voce> {
     if (colore) el.style.setProperty('--riga-colore', colore);
     else el.style.removeProperty('--riga-colore');
     el.classList.toggle('riga-prossima', this.prossima(row.getData() as Voce));
+    el.classList.toggle('riga-scaduta', scaduta(row.getData() as Voce));
   }
 
   private prossima(v: Voce): boolean { return inScadenza(v, todayIso(), this.prossimi); }
@@ -281,9 +282,10 @@ export class VociTable extends BaseTable<Voce> {
     });
   }
 
-  /** Quante voci della scheda attiva cadono nell'intervallo (su tutti i dati, indipendentemente dai filtri). */
-  contaProssime(): number {
-    return this.ultimiDati.filter(v => v.direzione === this.direzione && this.prossima(v)).length;
+  /** Voci della scheda attiva nell'intervallo e già scadute (su tutti i dati, indipendentemente dai filtri). */
+  contaProssime(): { prossime: number; scadute: number } {
+    const mie = this.ultimiDati.filter(v => v.direzione === this.direzione);
+    return { prossime: mie.filter(v => this.prossima(v)).length, scadute: mie.filter(scaduta).length };
   }
 
   /** Menu della tavolozza: colori casuali, in ordine, togli; con la legenda dei valori se la colonna è quella attiva. */

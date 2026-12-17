@@ -302,6 +302,10 @@ body.resizing iframe { pointer-events: none; }
 .prossime .prossime-n:disabled { background: none; border-color: var(--line, #d9dee8); font-weight: 400; color: var(--muted); }
 .tabulator-row.riga-prossima .tabulator-cell:first-child { box-shadow: inset 5px 0 0 var(--gold); }
 .tabulator-row.riga-prossima:not(.riga-colorata):not(.tabulator-selected) { background-color: #fff6dc; }
+/* scadute e non ancora consegnate/ricevute: testo rosso */
+.tabulator-row.riga-scaduta .tabulator-cell { color: #c62828; }
+.tabulator-row.riga-scaduta .tabulator-cell:first-child { box-shadow: inset 5px 0 0 #c62828; }
+.prossime .prossime-scadute { color: #c62828; font-weight: 600; font-variant-numeric: tabular-nums; padding-right: 6px; }
 
 /* risposte del cliente: esito di approvazione e commenti per revisione */
 .pill.esito { background: #ece6f7; color: #4b3a7a; }
