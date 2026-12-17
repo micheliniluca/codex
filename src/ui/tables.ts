@@ -141,11 +141,12 @@ export class VociTable extends BaseTable<Voce> {
   /** Prossime consegne: giorni dell'indicatore (0 = spento) e filtro "solo queste". */
   private prossimi = 0;
   private soloProssime = false;
+  private soloScadute = false;
 
   constructor(el: HTMLElement, opts: Opts<Voce>) {
     super(el, VociTable.colonneBase(), ['codice', 'asc'], opts, 'Nessuna voce. Importa la LOD da Excel o registra una consegna.');
     this.extraFilter = v => v.direzione === this.direzione && (!this.soloAperte || (v.puntualita !== 'IN TEMPO' && v.puntualita !== 'IN RITARDO' && v.stato.toUpperCase() !== 'N/A'))
-      && (!this.soloProssime || this.prossima(v) || scaduta(v));
+      && (!this.soloProssime || this.prossima(v) || scaduta(v)) && (!this.soloScadute || scaduta(v));
   }
 
   private static colonneBase(): ColumnDefinition[] {
@@ -272,10 +273,11 @@ export class VociTable extends BaseTable<Voce> {
 
   private prossima(v: Voce): boolean { return inScadenza(v, todayIso(), this.prossimi); }
 
-  /** Imposta l'indicatore delle prossime consegne (righe evidenziate ed eventuale filtro "solo queste"). */
-  setProssime(giorni: number, solo: boolean): void {
+  /** Imposta l'indicatore delle prossime consegne (righe evidenziate) e i filtri "solo prossime" o "solo scadute". */
+  setProssime(giorni: number, solo: boolean, soloScadute = false): void {
     this.prossimi = giorni;
     this.soloProssime = solo && giorni > 0;
+    this.soloScadute = soloScadute;
     void this.ready.then(() => {
       this.applyFilters();
       for (const r of this.table.getRows()) r.reformat();

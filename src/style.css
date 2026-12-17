@@ -305,7 +305,8 @@ body.resizing iframe { pointer-events: none; }
 /* scadute e non ancora consegnate/ricevute: testo rosso */
 .tabulator-row.riga-scaduta .tabulator-cell { color: #c62828; }
 .tabulator-row.riga-scaduta .tabulator-cell:first-child { box-shadow: inset 5px 0 0 #c62828; }
-.prossime .prossime-scadute { color: #c62828; font-weight: 600; font-variant-numeric: tabular-nums; padding-right: 6px; }
+.prossime .prossime-scadute { color: #c62828; background: #fdecec; border-color: #c62828; font-weight: 600; font-variant-numeric: tabular-nums; }
+.prossime .prossime-scadute.attivo { background: #c62828; color: #fff; }
 
 /* risposte del cliente: esito di approvazione e commenti per revisione */
 .pill.esito { background: #ece6f7; color: #4b3a7a; }

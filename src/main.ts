@@ -118,8 +118,9 @@ let countEl: HTMLElement, selEl: HTMLElement, titleEl: HTMLElement, bulkEl: HTML
 const tabBtn: Partial<Record<Tab, HTMLButtonElement>> = {};
 let vociHost: HTMLElement, spedHost: HTMLElement, aperteLbl: HTMLElement, colonneBtn: HTMLElement;
 /** Indicatore "prossime consegne": slider dei giorni, conteggio e filtro "solo queste". */
-let prossimeEl: HTMLElement, prossimeTitolo: HTMLElement, prossimeGiorni: HTMLElement, prossimeScadute: HTMLElement, prossimeBtn: HTMLButtonElement, prossimeRange: HTMLInputElement;
+let prossimeEl: HTMLElement, prossimeTitolo: HTMLElement, prossimeGiorni: HTMLElement, prossimeScadute: HTMLButtonElement, prossimeBtn: HTMLButtonElement, prossimeRange: HTMLInputElement;
 let soloProssime = false;
+let soloScadute = false;
 /** Registrazioni fatte da questo utente in questa sessione, dalla più vecchia: Ctrl+Z annulla l'ultima. */
 const fatte: string[] = [];
 
@@ -130,15 +131,18 @@ function aggiornaProssime(): void {
   prossimeTitolo.textContent = uscita ? 'Prossime consegne' : 'Prossime ricezioni';
   prossimeGiorni.textContent = gg ? `entro ${gg} ${gg === 1 ? 'giorno' : 'giorni'}` : 'spento';
   if (!gg) soloProssime = false;
-  voci.setProssime(gg, soloProssime);
+  voci.setProssime(gg, soloProssime, soloScadute);
   const { prossime, scadute } = voci.contaProssime();
   const n = gg ? prossime : 0;
   prossimeBtn.textContent = `${n} ${n === 1 ? 'documento' : 'documenti'}`;
   prossimeBtn.disabled = !gg;
   prossimeBtn.classList.toggle('attivo', soloProssime);
   prossimeBtn.title = soloProssime ? 'Mostra di nuovo tutte le voci' : `Mostra solo i documenti ${uscita ? 'da consegnare' : 'da ricevere'} entro ${gg} giorni (evidenziati nella tabella) e quelli già scaduti (in rosso)`;
-  prossimeScadute.textContent = scadute ? `${scadute} ${scadute === 1 ? 'scaduto' : 'scaduti'}` : '';
-  prossimeScadute.title = `${uscita ? 'Non ancora consegnati' : 'Non ancora ricevuti'} con la data (concordata o prevista) già passata: in rosso nella tabella, restano visibili anche col filtro`;
+  if (!scadute) soloScadute = false;
+  prossimeScadute.textContent = `${scadute} ${scadute === 1 ? 'scaduto' : 'scaduti'}`;
+  prossimeScadute.classList.toggle('attivo', soloScadute);
+  prossimeScadute.title = soloScadute ? 'Mostra di nuovo tutte le voci'
+    : `Mostra solo i documenti ${uscita ? 'non ancora consegnati' : 'non ancora ricevuti'} con la data (concordata o prevista) già passata (in rosso nella tabella)`;
   prossimeScadute.style.display = scadute ? '' : 'none';
   prossimeEl.style.display = tab === 'spedizioni' ? 'none' : '';
 }
@@ -217,9 +221,10 @@ function buildShell(): void {
   aperteLbl = h('label', { class: 'toggle', title: 'Nasconde le voci già consegnate/ricevute e quelle N/A' }, aperte, 'Solo da fare');
   prossimeRange = h('input', { type: 'range', min: '0', max: '90', step: '1', value: lsGet(LS.prossime) ?? '14', 'aria-label': 'Giorni da oggi' }) as HTMLInputElement;
   prossimeRange.addEventListener('input', () => { lsSet(LS.prossime, prossimeRange.value); aggiornaProssime(); });
-  prossimeBtn = h('button', { class: 'chip prossime-n', onclick: () => { soloProssime = !soloProssime; aggiornaProssime(); } }) as HTMLButtonElement;
+  prossimeBtn = h('button', { class: 'chip prossime-n', onclick: () => { soloProssime = !soloProssime; if (soloProssime) soloScadute = false; aggiornaProssime(); } }) as HTMLButtonElement;
+  prossimeScadute = h('button', { class: 'chip prossime-scadute', onclick: () => { soloScadute = !soloScadute; if (soloScadute) soloProssime = false; aggiornaProssime(); } }) as HTMLButtonElement;
   prossimeEl = h('div', { class: 'prossime', title: 'Documenti con scadenza (concordata o, se manca, prevista) da oggi al numero di giorni scelto, non ancora consegnati/ricevuti: evidenziati nella tabella' },
-    prossimeTitolo = h('span', { class: 'prossime-titolo' }), prossimeRange, prossimeGiorni = h('span', { class: 'prossime-gg' }), prossimeBtn, prossimeScadute = h('span', { class: 'prossime-scadute' }));
+    prossimeTitolo = h('span', { class: 'prossime-titolo' }), prossimeRange, prossimeGiorni = h('span', { class: 'prossime-gg' }), prossimeBtn, prossimeScadute);
   countEl = h('span', { class: 'muted small count', title: 'Voci mostrate con i filtri attuali, su tutte quelle della scheda' });
   selEl = h('span', { class: 'small sel-count' });
   bulkEl = h('span', { class: 'bulk' },
