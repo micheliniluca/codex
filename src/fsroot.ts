@@ -62,7 +62,7 @@ export async function forgetProject(id: string): Promise<void> {
 
 /**
  * Chiede la cartella di un progetto in sola lettura: Codex non modifica i documenti.
- * La scrittura viene chiesta a parte, solo per la sottocartella _Codex (vedi Project.ensureWrite).
+ * La scrittura viene chiesta a parte, solo per la cartella _Codex del registro (vedi Project.ensureWrite).
  */
 export async function pickFolder(): Promise<FileSystemDirectoryHandle> {
   return window.showDirectoryPicker({ id: 'codex-progetto', mode: 'read' });

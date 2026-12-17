@@ -1,6 +1,6 @@
 // Codex – avvio e guscio dell'applicazione.
 import './style.css';
-import { Project, hasRegistry } from './project';
+import { Project, sottocartelle, trovaRegistro } from './project';
 import { ensurePermission, forgetProject, pickFolder, recentProjects, rememberProject, type RecentProject } from './fsroot';
 import type { CodexEvent, ColonnaPersonalizzata, Direzione, Voce } from './model';
 import { chiaveDa, nuovaColonna } from './colonne';
@@ -53,7 +53,7 @@ async function startScreen(msg = ''): Promise<void> {
           h('button', { class: 'icon', title: 'Togli dall\'elenco', onclick: async () => { await forgetProject(r.id); void startScreen(); } }, '✕'),
         ))) : null,
       h('button', { class: 'primary', onclick: chooseFolder }, 'Apri la cartella di un progetto…'),
-      h('p', { class: 'hint' }, 'Scegli la cartella del progetto sul server (es. \\\\server\\Progetti\\CLI\\CLI-001). Codex vede solo quella cartella: tiene il registro in _Codex e legge i documenti senza modificarli.'),
+      h('p', { class: 'hint' }, 'Scegli la cartella del progetto sul server (es. \\\\server\\Progetti\\CLI\\CLI-001). Codex vede solo quella cartella: tiene il registro in una cartella _Codex (in cima o in una sottocartella, es. «00 Project Management») e legge i documenti senza modificarli.'),
     )));
 }
 
@@ -68,18 +68,29 @@ async function openFolder(folder: FileSystemDirectoryHandle): Promise<void> {
     while (!user) user = (await prompt('Chi sei?', 'Nome con cui firmare registrazioni e modifiche (es. Mario Rossi):')) ?? '';
     lsSet(LS.user, user);
     let p: Project;
-    if (await hasRegistry(folder)) p = await Project.open(folder);
+    // dove stava il registro l'ultima volta, per non cercarlo di nuovo nelle sottocartelle
+    const chiave = 'codex.registro.' + folder.name;
+    const reg = await trovaRegistro(folder, lsGet(chiave) ?? undefined);
+    if (reg) p = await Project.open(folder, reg);
     else {
+      const cartelle = await sottocartelle(folder);
+      const dove = h('select', {},
+        h('option', { value: '' }, `In cima alla cartella del progetto (${folder.name}\\_Codex)`),
+        ...cartelle.map(c => h('option', { value: c, selected: /project management|gestione/i.test(c) }, `${c}\\_Codex`)));
       const ok = await modal({
         title: 'Nuovo registro', cancelValue: false,
-        body: h('p', {}, `Nella cartella «${folder.name}» non c'è ancora un registro Codex. Crearlo? Verrà aggiunta solo la sottocartella _Codex; i documenti non vengono toccati.`),
+        body: h('div', {},
+          h('p', {}, `Nella cartella «${folder.name}» non c'è ancora un registro Codex. Crearlo? Verrà aggiunta solo la cartella _Codex; i documenti non vengono toccati.`),
+          h('label', { class: 'field' }, h('span', {}, 'Dove creare il registro'), dove),
+          h('p', { class: 'hint' }, 'In una sottocartella (es. «00 Project Management») Codex chiede di poter scrivere solo lì: il resto del progetto resta in sola lettura. I documenti si leggono comunque da tutta la cartella del progetto.')),
         buttons: [{ label: 'Annulla', value: false }, { label: 'Crea registro', value: true, primary: true }],
       });
       if (!ok) { await startScreen(); return; }
       const nome = (await prompt('Nuovo registro', 'Nome del progetto:', folder.name)) || folder.name;
-      const rete = (await prompt('Percorso di rete', `Percorso completo della cartella «${folder.name}» (serve per copiare i percorsi dei file):`, '\\\\')) ?? '';
-      p = await Project.create(folder, nome, rete === '\\\\' ? '' : rete);
+      const rete = (await prompt('Percorso di rete', `Percorso completo della cartella del progetto «${folder.name}» (serve per copiare i percorsi dei file):`, '\\\\')) ?? '';
+      p = await Project.create(folder, nome, rete === '\\\\' ? '' : rete, dove.value);
     }
+    lsSet(chiave, p.posizione);
     project = p;
     if (!DEV) await rememberProject(folder, p.config.nome, p.config.percorsoRete).catch(() => undefined);
     buildShell();
@@ -366,7 +377,7 @@ async function grantWrite(): Promise<void> {
   catch (e) { if ((e as DOMException).name !== 'SecurityError') throw e; }
   const ok = await modal({
     title: 'Permesso di scrittura', cancelValue: false,
-    body: h('p', {}, 'Per salvare, Codex deve poter scrivere nella cartella _Codex del progetto (solo lì: i documenti restano in sola lettura).'),
+    body: h('p', {}, `Per salvare, Codex deve poter scrivere nel registro del progetto, ${project.percorsoRegistro} (solo lì: i documenti restano in sola lettura).`),
     buttons: [{ label: 'Annulla', value: false }, { label: 'Consenti', value: true, primary: true }],
     onBeforeClose: async v => { if (v) await project!.ensureWrite(); return true; },
   });
@@ -418,7 +429,7 @@ async function doRefresh(): Promise<void> {
 
 async function openSettings(): Promise<void> {
   if (!project) return;
-  const cfg = await editProjectSettings(project.config);
+  const cfg = await editProjectSettings(project.config, project.percorsoRegistro);
   if (!cfg) return;
   await grantWrite();
   await project.saveConfig(cfg);

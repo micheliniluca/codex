@@ -1,6 +1,7 @@
-// Registro di un progetto, salvato dentro la cartella del progetto:
-//   <cartella progetto>\_Codex\config.json   impostazioni, codifiche, percorso di rete
-//   <cartella progetto>\_Codex\journal\*.json un file per ogni registrazione/modifica (mai sovrascritto)
+// Registro di un progetto, salvato dentro la cartella del progetto o in una sua sottocartella:
+//   <cartella progetto>[\00 Project Management]\_Codex\config.json   impostazioni, codifiche, percorso di rete
+//   <cartella progetto>[\00 Project Management]\_Codex\journal\*.json un file per ogni registrazione (mai sovrascritto)
+// I percorsi dei documenti sono sempre relativi alla cartella del progetto, ovunque stia il registro.
 import { defaultConfig, type CodexEvent, type JournalEntry, type ProjectConfig } from './model';
 import { readJson, writeJson } from './fsroot';
 import { buildState, type State } from './state';
@@ -23,13 +24,48 @@ export function uuid(): string {
 
 async function codexDir(folder: FileSystemDirectoryHandle, create: boolean): Promise<FileSystemDirectoryHandle | null> {
   try { return await folder.getDirectoryHandle(CODEX_DIR, { create }); }
-  catch (e) { if ((e as DOMException).name === 'NotFoundError') return null; throw e; }
+  catch (e) { if (['NotFoundError', 'TypeMismatchError'].includes((e as DOMException).name)) return null; throw e; }
 }
 
-/** true se la cartella contiene già un registro Codex. */
-export async function hasRegistry(folder: FileSystemDirectoryHandle): Promise<boolean> {
-  const d = await codexDir(folder, false);
-  return !!d && !!(await readJson<ProjectConfig>(d, 'config.json'));
+/** Sottocartella per percorso relativo ("" = la cartella stessa); null se non esiste. */
+async function sottocartella(folder: FileSystemDirectoryHandle, rel: string): Promise<FileSystemDirectoryHandle | null> {
+  let d = folder;
+  for (const nome of rel.split(/[\\/]/).filter(Boolean)) {
+    try { d = await d.getDirectoryHandle(nome); }
+    catch { return null; }
+  }
+  return d;
+}
+
+/** Sottocartelle dirette, in ordine alfabetico (esclusi _Codex e le cartelle nascoste). */
+export async function sottocartelle(folder: FileSystemDirectoryHandle): Promise<string[]> {
+  const out: string[] = [];
+  for await (const h of folder.values()) if (h.kind === 'directory' && h.name !== CODEX_DIR && !h.name.startsWith('.')) out.push(h.name);
+  return out.sort((a, b) => a.localeCompare(b, 'it', { numeric: true }));
+}
+
+/** Registro trovato: la cartella _Codex e dove sta, relativa alla cartella del progetto ("" = in cima). */
+export interface Registro { dir: FileSystemDirectoryHandle; posizione: string }
+
+async function registroIn(folder: FileSystemDirectoryHandle, rel: string): Promise<Registro | null> {
+  const base = await sottocartella(folder, rel);
+  const d = base && (await codexDir(base, false));
+  return d && (await readJson<ProjectConfig>(d, 'config.json')) ? { dir: d, posizione: rel } : null;
+}
+
+/**
+ * Cerca il registro: prima dove era l'ultima volta (`suggerita`), poi in cima alla cartella del progetto,
+ * poi nelle sottocartelle fino a due livelli (es. «00 Project Management» o «Gestione\\Documenti»).
+ */
+export async function trovaRegistro(folder: FileSystemDirectoryHandle, suggerita?: string): Promise<Registro | null> {
+  for (const rel of [...new Set([suggerita ?? '', ''])]) { const r = await registroIn(folder, rel); if (r) return r; }
+  const livello1 = await sottocartelle(folder);
+  for (const a of livello1) { const r = await registroIn(folder, a); if (r) return r; }
+  for (const a of livello1) {
+    const d = await sottocartella(folder, a);
+    for (const b of d ? await sottocartelle(d).catch(() => []) : []) { const r = await registroIn(folder, `${a}\\${b}`); if (r) return r; }
+  }
+  return null;
 }
 
 export class Project {
@@ -42,29 +78,38 @@ export class Project {
   anomalie: string[] = [];
   private anomaliePerFile = new Map<string, string>();
 
-  private constructor(public folder: FileSystemDirectoryHandle, private dir: FileSystemDirectoryHandle, public config: ProjectConfig) {}
+  /** `posizione`: sottocartella del progetto che contiene _Codex ("" = in cima alla cartella del progetto). */
+  private constructor(public folder: FileSystemDirectoryHandle, private dir: FileSystemDirectoryHandle, public config: ProjectConfig, public posizione = '') {}
 
-  /** Apre il registro esistente nella cartella del progetto. */
-  static async open(folder: FileSystemDirectoryHandle): Promise<Project> {
-    const dir = await codexDir(folder, false);
-    const cfg = dir && (await readJson<ProjectConfig>(dir, 'config.json'));
-    if (!dir || !cfg) throw new Error(`Nessun registro Codex nella cartella «${folder.name}»`);
+  /** Percorso del registro da mostrare, es. «00 Project Management\_Codex». */
+  get percorsoRegistro(): string { return this.posizione ? `${this.posizione}\\${CODEX_DIR}` : CODEX_DIR; }
+
+  /** Apre il registro trovato da trovaRegistro. */
+  static async open(folder: FileSystemDirectoryHandle, reg: Registro): Promise<Project> {
+    const dir = reg.dir;
+    const cfg = await readJson<ProjectConfig>(dir, 'config.json');
+    if (!cfg) throw new Error(`Nessun registro Codex nella cartella «${folder.name}»`);
     const testi = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string').map(s => s.slice(0, 100)) : undefined);
     const base = defaultConfig(cfg.nome);
-    const p = new Project(folder, dir, { ...base, ...cfg, version: 2, colonne: colonneValide(cfg.colonne), esiti: testi(cfg.esiti) ?? base.esiti });
+    const p = new Project(folder, dir, { ...base, ...cfg, version: 2, colonne: colonneValide(cfg.colonne), esiti: testi(cfg.esiti) ?? base.esiti }, reg.posizione);
     await p.refresh();
     return p;
   }
 
-  /** Crea un nuovo registro nella cartella del progetto. */
-  static async create(folder: FileSystemDirectoryHandle, nome: string, percorsoRete: string): Promise<Project> {
+  /**
+   * Crea un nuovo registro nella cartella del progetto o nella sottocartella `posizione` (già esistente).
+   * La scrittura si chiede solo sulla cartella che conterrà _Codex: con una sottocartella, il resto del progetto resta in sola lettura.
+   */
+  static async create(folder: FileSystemDirectoryHandle, nome: string, percorsoRete: string, posizione = ''): Promise<Project> {
+    const base = await sottocartella(folder, posizione);
+    if (!base) throw new Error(`La cartella «${posizione}» non esiste nel progetto`);
     // l'unica scrittura fuori da _Codex: creare la cartella _Codex stessa
-    if ((await folder.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('Permesso di scrittura negato: impossibile creare il registro _Codex');
-    const dir = (await codexDir(folder, true))!;
+    if ((await base.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('Permesso di scrittura negato: impossibile creare il registro _Codex');
+    const dir = (await codexDir(base, true))!;
     await dir.getDirectoryHandle('journal', { create: true });
     const cfg = { ...defaultConfig(nome), percorsoRete };
     await writeJson(dir, 'config.json', cfg);
-    const p = new Project(folder, dir, cfg);
+    const p = new Project(folder, dir, cfg, posizione);
     await p.refresh();
     return p;
   }

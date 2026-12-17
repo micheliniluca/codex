@@ -6,7 +6,7 @@ Registro dei documenti di progetto: lista documenti (LOD) in uscita e in ingress
 
 ## Come si usa
 
-1. **Apri la cartella del progetto** (es. `\server\Progetti\CLI\CLI-001`). Codex vede solo quella cartella. La prima volta crea il registro in `_Codex`.
+1. **Apri la cartella del progetto** (es. `\server\Progetti\CLI\CLI-001`). Codex vede solo quella cartella. La prima volta crea il registro in una cartella `_Codex`: in cima alla cartella del progetto o in una sua sottocartella a scelta (es. `00 Project Management\_Codex`). Codex lo ritrova da solo fino a due livelli di sottocartelle; i percorsi dei documenti restano sempre relativi alla cartella del progetto. Per spostare un registro esistente basta spostare la cartella `_Codex` con Esplora risorse, a Codex chiuso su tutti i PC.
 2. **Importa la LOD da Excel**, da qualsiasi file (SMDL del cliente, controller interno…). Codex propone l'abbinamento delle colonne e mostra le differenze prima di applicarle.
 3. **Registra le spedizioni**: scegli o trascina la cartella di una consegna (es. `20261113_CLI_Oggetto`). Data, destinatario e oggetto vengono presi dal nome; i documenti dai nomi file, secondo la codifica del progetto.
 
@@ -48,7 +48,7 @@ I dati di progetto (documenti, LOD, cartelle `_Codex`) non vanno mai nel reposit
 ## Sicurezza
 
 - I file del registro (`_Codex`) e gli Excel importati sono trattati come dati non fidati: si accettano solo i campi previsti, e nell'interfaccia vengono sempre mostrati come testo.
-- Codex chiede la **sola lettura** sulla cartella del progetto e la scrittura solo su `_Codex` (la prima volta che si salva).
+- Codex chiede la **sola lettura** sulla cartella del progetto e la scrittura solo su `_Codex` (la prima volta che si salva). Con il registro in una sottocartella, anche la creazione chiede la scrittura solo su quella sottocartella.
 - La build pubblicata ha una Content-Security-Policy che ammette solo il proprio script e blocca qualsiasi connessione verso l'esterno.
 - «Apri con app» copia il percorso solo se il percorso di rete del progetto è un UNC (`\\server\…`) o una lettera di unità.
 - Pubblicare Codex su un **indirizzo dedicato**: su indirizzi condivisi (es. `utente.github.io`) altri siti dello stesso indirizzo potrebbero accedere alle cartelle autorizzate. Codex mostra un avviso in quel caso.

@@ -21,7 +21,8 @@ function campiProfilo(p: NamingProfile): string[] {
 }
 
 /** Apre l'editor; restituisce la nuova configurazione o null se annullato. */
-export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectConfig | null> {
+/** `registro`: dove sta la cartella _Codex, relativa alla cartella del progetto (solo da mostrare). */
+export async function editProjectSettings(cfg: ProjectConfig, registro = '_Codex'): Promise<ProjectConfig | null> {
   const work: ProjectConfig = structuredClone(cfg);
   let sel = 0; // profilo selezionato
 
@@ -303,6 +304,8 @@ export async function editProjectSettings(cfg: ProjectConfig): Promise<ProjectCo
         h('label', { class: 'field' }, h('span', {}, 'Controparte predefinita'), controparte),
       ),
       h('label', { class: 'field' }, h('span', {}, 'Percorso di rete della cartella del progetto (per mostrare e copiare i percorsi dei file)'), percorso),
+      h('p', { class: 'muted small', title: 'Per spostarlo: chiudi Codex su tutti i PC, sposta la cartella _Codex con Esplora risorse in un\'altra sottocartella del progetto e riapri: Codex la ritrova da solo.' },
+        `Registro: ${registro} (dentro la cartella del progetto). I percorsi dei documenti restano relativi alla cartella del progetto.`),
       h('div', { class: 'row wrap' },
         h('label', { class: 'field grow' }, h('span', {}, 'Stati del documento (decisi da noi), uno per riga'), stati),
         h('label', { class: 'field grow' }, h('span', {}, 'Esiti di revisione del cliente, uno per riga'), esitiEl),
