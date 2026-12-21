@@ -281,8 +281,12 @@ export class VociTable extends BaseTable<Voce> {
     el.classList.toggle('riga-colorata', !!colore);
     if (colore) el.style.setProperty('--riga-colore', colore);
     else el.style.removeProperty('--riga-colore');
-    el.classList.toggle('riga-prossima', this.prossima(row.getData() as Voce));
-    el.classList.toggle('riga-scaduta', scaduta(row.getData() as Voce));
+    const v = row.getData() as Voce;
+    const prossima = this.prossima(v), scad = scaduta(v);
+    el.classList.toggle('riga-prossima', prossima);
+    el.classList.toggle('riga-scaduta', scad);
+    // già consegnata/ricevuta (anche in ritardo) e senza altre fasi in scadenza: verde chiaro
+    el.classList.toggle('riga-inviata', !!v.dataReale && !prossima && !scad);
   }
 
   private prossima(v: Voce): boolean { return inScadenza(v, todayIso(), this.prossimi); }

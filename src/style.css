@@ -303,6 +303,9 @@ body.resizing iframe { pointer-events: none; }
 .prossime .prossime-n:disabled { background: none; border-color: var(--line, #d9dee8); font-weight: 400; color: var(--muted); }
 .tabulator-row.riga-prossima .tabulator-cell:first-child { box-shadow: inset 5px 0 0 var(--gold); }
 .tabulator-row.riga-prossima:not(.riga-colorata):not(.tabulator-selected) { background-color: #fff6dc; }
+/* già inviate/ricevute: sfondo verde chiaro, salvo colorazione per colonna */
+.tabulator-row.riga-inviata:not(.riga-colorata):not(.tabulator-selected) { background-color: #e8f5ea; }
+.tabulator-row.riga-inviata:not(.riga-colorata):not(.tabulator-selected):hover { background-color: #dcefdf; }
 /* scadute e non ancora consegnate/ricevute: testo rosso */
 .tabulator-row.riga-scaduta .tabulator-cell { color: #c62828; }
 .tabulator-row.riga-scaduta .tabulator-cell:first-child { box-shadow: inset 5px 0 0 #c62828; }
