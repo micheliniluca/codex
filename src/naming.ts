@@ -260,7 +260,7 @@ export interface Pezzo { da: number; testo: string; tipo: 'separatore' | 'campo'
 const alnum = (c: string) => /[\p{L}\p{N}]/u.test(c);
 const classe = (c: string) => (!alnum(c) ? 's' : /\p{N}/u.test(c) ? 'n' : 'l');
 
-/** Tagli proposti: attorno ai separatori e dove si passa da lettere a cifre ("STA50011" → "STA" | "50011"). */
+/** Tagli proposti: attorno ai separatori e dove si passa da lettere a cifre ("ABC10001" → "ABC" | "10001"). */
 export function tagliAutomatici(esempio: string): number[] {
   const t: number[] = [];
   for (let i = 1; i < esempio.length; i++) if (classe(esempio[i - 1]) !== classe(esempio[i])) t.push(i);

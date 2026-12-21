@@ -25,6 +25,8 @@ export interface ShipmentProposalItem {
   files: FileRef[];
   /** Voce LOD abbinata; null = codice non presente nella LOD. */
   voce: Voce | null;
+  /** Fase di consegna che questo invio chiude (solo per voci con fasi). */
+  fase?: string;
 }
 
 export interface ShipmentProposal {
@@ -62,7 +64,7 @@ export function shipmentEvents(p: ShipmentProposal, newId: () => string, creaVoc
       voceId = newId();
       events.push({ type: 'voce', id: voceId, fields: { codice: it.codice, direzione: p.data.direzione } });
     }
-    items.push({ voceId, rev: it.rev, files: it.files });
+    items.push({ voceId, rev: it.rev, files: it.files, ...(it.fase ? { fase: it.fase } : {}) });
   }
   events.push({ type: 'spedizione', id: newId(), data: p.data, items, allegati: [...p.allegati, ...p.altri] });
   return events;

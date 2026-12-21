@@ -204,7 +204,7 @@ export async function editProjectSettings(cfg: ProjectConfig, registro = '_Codex
           });
           const fissa = h('input', { type: 'checkbox', checked: pz.fissa });
           fissa.addEventListener('change', () => { pz.fissa = fissa.checked; applica(); });
-          riga.append(nome, h('label', { class: 'check', title: 'Utile quando il campo non è separato dal successivo, es. STA50011' }, fissa, `sempre ${pz.testo.length} ${pz.testo.length === 1 ? 'carattere' : 'caratteri'}`));
+          riga.append(nome, h('label', { class: 'check', title: 'Utile quando il campo non è separato dal successivo, es. ABC10001' }, fissa, `sempre ${pz.testo.length} ${pz.testo.length === 1 ? 'carattere' : 'caratteri'}`));
         }
         pezziEl.append(riga);
       }

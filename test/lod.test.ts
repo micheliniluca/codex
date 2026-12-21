@@ -69,14 +69,15 @@ describe('Excel', () => {
     expect(toIsoDate('—')).toBe('');
   });
 
-  it('import: nuove voci, modifiche e righe duplicate', () => {
+  it('import: nuove voci, modifiche e righe con lo stesso codice (fasi)', () => {
     const righe = [['titolo foglio'], ['Document', 'Title', 'Due Date'], ['DOC1', 'Uno', new Date(2026, 0, 5)], ['DOC2', 'Due', null], ['DOC1', 'Duplicato', null]];
     const s = buildState([E('1', '2026-01-01T00:00:00Z', 'a', [{ type: 'voce', id: 'x', fields: { codice: 'doc2', direzione: 'uscita', titolo: 'Vecchio' } }])]);
     const d = diffRecords(toRecords(righe, 1, { codice: 'Document', titolo: 'Title', dataPrevista: 'Due Date' }, 'uscita'), s.voci.values());
-    expect(d[0]).toMatchObject({ voce: null, cambi: { codice: 'DOC1', titolo: 'Uno', dataPrevista: '2026-01-05', direzione: 'uscita' } });
+    expect(d).toHaveLength(2);
+    expect(d[0]).toMatchObject({ voce: null, righe: [3, 5], cambi: { codice: 'DOC1', titolo: 'Uno', direzione: 'uscita' } });
+    expect(d[0].cambi.fasi!.map(f => [f.descrizione, f.dataPrevista])).toEqual([['Uno', '2026-01-05'], ['Duplicato', '']]);
     expect(d[1].voce?.id).toBe('x');
     expect(d[1].cambi).toEqual({ codice: 'DOC2', titolo: 'Due' });
-    expect(d[2].duplicata).toBe(true);
   });
 });
 

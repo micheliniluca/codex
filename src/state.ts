@@ -1,11 +1,13 @@
 // Ricostruzione dello stato dal journal (funzioni pure, testabili).
-import type { CodexEvent, JournalEntry, Puntualita, Revisione, Spedizione, Storia, Voce, VoceData } from './model';
+import type { CodexEvent, Fase, FaseStato, JournalEntry, Puntualita, Revisione, Spedizione, SpedizioneItem, Storia, Voce, VoceData } from './model';
 import { VOCE_VUOTA } from './model';
 import { compareRev } from './naming';
 
 export interface State {
   voci: Map<string, Voce>;
   spedizioni: Map<string, Spedizione>;
+  /** Abbinamenti manuali consegna → fase: chiave "spedizioneId|voceId", valore id della fase ("" = automatico). */
+  abbinamenti: Map<string, string>;
 }
 
 /** Ordine canonico: per istante, poi per id del file (uguale su tutti i client). */
@@ -15,7 +17,7 @@ export function sortEntries(entries: JournalEntry[]): JournalEntry[] {
 
 const ETICHETTE: Record<keyof VoceData, string> = {
   codice: 'Codice', direzione: 'Direzione', titolo: 'Titolo', area: 'Area', pacchetto: 'Pacchetto',
-  dataPrevista: 'Data prevista', dataConcordata: 'Data concordata', stato: 'Stato', note: 'Note', tag: 'Tag', campi: 'Campi',
+  dataPrevista: 'Data prevista', dataConcordata: 'Data concordata', stato: 'Stato', note: 'Note', tag: 'Tag', campi: 'Campi', fasi: 'Fasi',
 };
 
 function fmt(v: unknown): string {
@@ -26,6 +28,11 @@ function fmt(v: unknown): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : s || '—';
 }
 
+/** Fasi in breve, per lo storico: "Preliminary (PRE) 27/10/2026, Final (FIN) 29/12/2026". */
+export function fmtFasi(fasi: Fase[]): string {
+  return fasi.map(f => [f.nome || f.descrizione || 'fase', fmt(f.dataConcordata || f.dataPrevista)].join(' ')).join(', ') || '—';
+}
+
 function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
 }
@@ -34,6 +41,7 @@ function nuovaVoce(id: string): Voce {
   return {
     ...structuredClone(VOCE_VUOTA), id, revisioni: [], ultimaRev: '', dataReale: '', dataUltimaRev: '',
     scadenza: '', puntualita: '', giorniRitardo: null, esito: '', dataEsito: '', storico: [],
+    fasiStato: [], fase: '', previstaCorrente: '', concordataCorrente: '',
   };
 }
 
@@ -68,7 +76,7 @@ function apply(s: State, ev: CodexEvent, e: JournalEntry): void {
           continue;
         }
         if (val === undefined || same(v[k], val)) continue;
-        if (!nuova) cambi.push(`${ETICHETTE[k] ?? k}: ${fmt(v[k])} → ${fmt(val)}`);
+        if (!nuova) cambi.push(k === 'fasi' ? `Fasi: ${fmtFasi(v.fasi)} → ${fmtFasi(val as Fase[])}` : `${ETICHETTE[k] ?? k}: ${fmt(v[k])} → ${fmt(val)}`);
         (v as unknown as Record<string, unknown>)[k] = structuredClone(val);
       }
       if (nuova) addStoria(v, e, 'Voce creata');
@@ -94,6 +102,13 @@ function apply(s: State, ev: CodexEvent, e: JournalEntry): void {
     case 'spedizione-rimossa':
       s.spedizioni.delete(ev.id);
       return;
+    case 'abbina-fase': {
+      s.abbinamenti.set(`${ev.spedizioneId}|${ev.voceId}`, ev.fase);
+      const v = s.voci.get(ev.voceId), sp = s.spedizioni.get(ev.spedizioneId);
+      const f = v?.fasi.find(x => x.id === ev.fase);
+      if (v && sp) addStoria(v, e, `Consegna del ${fmt(sp.data)} abbinata ${f ? 'alla fase ' + (f.nome || f.descrizione || 'senza nome') : 'automaticamente (fase con la scadenza più vicina)'}`);
+      return;
+    }
     case 'revisione': {
       const v = s.voci.get(ev.voceId);
       if (!v) return;
@@ -115,12 +130,15 @@ export function giorni(a: string, b: string): number {
 /** Collega le spedizioni alle revisioni e calcola le grandezze derivate. */
 function derive(s: State, oggi: string): void {
   const sped = [...s.spedizioni.values()].sort((a, b) => a.data.localeCompare(b.data) || a.registrataIl.localeCompare(b.registrataIl));
+  /** Consegne (o ricezioni) di ogni voce, in ordine di data: servono per le fasi. */
+  const consegne = new Map<string, { sp: Spedizione; it: SpedizioneItem }[]>();
   for (const sp of sped) {
     if (sp.annullata) continue;
     for (const it of sp.items) {
       const v = s.voci.get(it.voceId);
       if (!v) continue;
       const r = revisione(v, it.rev);
+      if (!sp.risposta) { const l = consegne.get(v.id) ?? []; l.push({ sp, it }); consegne.set(v.id, l); }
       if (sp.risposta) {
         // commenti del cliente: non cambiano date e file della revisione consegnata
         r.risposte.push({ spedizioneId: sp.id, data: sp.data, esito: it.esito ?? '', controparte: sp.controparte, files: it.files });
@@ -145,21 +163,85 @@ function derive(s: State, oggi: string): void {
     const risposta = ultima?.risposte[ultima.risposte.length - 1];
     v.esito = risposta?.esito ?? '';
     v.dataEsito = risposta?.data ?? '';
-    v.scadenza = v.dataConcordata || v.dataPrevista;
-    let p: Puntualita = '';
-    let gg: number | null = null;
-    if (v.stato.toUpperCase() === 'N/A') p = '';
-    else if (v.dataReale) {
-      if (v.scadenza && v.dataReale > v.scadenza) { p = 'IN RITARDO'; gg = giorni(v.scadenza, v.dataReale); }
-      else p = 'IN TEMPO';
-    } else if (v.scadenza) {
-      if (oggi > v.scadenza) { p = 'MANCANTE'; gg = giorni(v.scadenza, oggi); }
-      else p = 'NON ANCORA DOVUTO';
-    }
-    v.puntualita = p;
-    v.giorniRitardo = gg;
+    calcolaFasi(v, consegne.get(v.id) ?? [], s.abbinamenti, oggi);
     v.storico.sort((a, b) => a.at.localeCompare(b.at));
   }
+}
+
+/** Fasi della voce: quelle indicate, oppure una sola implicita (id "") con le date della voce. */
+export function fasiDi(v: Pick<VoceData, 'fasi' | 'dataPrevista' | 'dataConcordata'>): Fase[] {
+  return v.fasi.length ? v.fasi : [{ id: '', nome: '', descrizione: '', dataPrevista: v.dataPrevista, dataConcordata: v.dataConcordata }];
+}
+
+/**
+ * Fase a cui va una consegna senza abbinamento: quella con la scadenza più vicina alla data della consegna
+ * (a parità, la prima). Così il nuovo invio di una preliminary dopo i commenti non chiude la final.
+ */
+export function faseVicina<F extends Pick<Fase, 'dataPrevista' | 'dataConcordata'>>(fasi: F[], data: string): F | undefined {
+  let best: F | undefined, dist = Infinity;
+  for (const f of fasi) {
+    const sc = f.dataConcordata || f.dataPrevista;
+    if (!sc) continue;
+    const d = Math.abs(giorni(sc, data));
+    if (d < dist) { dist = d; best = f; }
+  }
+  return best ?? fasi[0];
+}
+
+function puntualitaFase(f: FaseStato, oggi: string): void {
+  if (f.consegna) {
+    if (f.scadenza && f.consegna > f.scadenza) { f.puntualita = 'IN RITARDO'; f.giorniRitardo = giorni(f.scadenza, f.consegna); }
+    else f.puntualita = 'IN TEMPO';
+  } else if (f.scadenza) {
+    if (oggi > f.scadenza) { f.puntualita = 'MANCANTE'; f.giorniRitardo = giorni(f.scadenza, oggi); }
+    else f.puntualita = 'NON ANCORA DOVUTO';
+  }
+}
+
+/** Abbina le consegne alle fasi e calcola scadenza, fase corrente e puntualità della voce. */
+function calcolaFasi(v: Voce, cons: { sp: Spedizione; it: SpedizioneItem }[], abbinamenti: Map<string, string>, oggi: string): void {
+  const fs: FaseStato[] = fasiDi(v).map(f => ({ ...f, scadenza: f.dataConcordata || f.dataPrevista, consegna: '', rev: '', spedizioneId: '', puntualita: '', giorniRitardo: null }));
+  const segna = (f: FaseStato | undefined, data: string, rev: string, spId: string) => {
+    if (f && data && (!f.consegna || data < f.consegna)) { f.consegna = data; f.rev = rev; f.spedizioneId = spId; }
+  };
+  if (!v.fasi.length) {
+    // una sola scadenza: vale la prima consegna (anche una revisione con data inserita a mano)
+    segna(fs[0], v.dataReale, v.revisioni.find(r => r.data === v.dataReale)?.rev ?? '', v.revisioni.find(r => r.data === v.dataReale)?.spedizioni[0] ?? '');
+  } else {
+    for (const { sp, it } of cons) {
+      const scelta = abbinamenti.get(`${sp.id}|${v.id}`) ?? it.fase;
+      segna(fs.find(f => scelta && f.id === scelta) ?? faseVicina(fs, sp.data), sp.data, it.rev, sp.id);
+    }
+    // revisioni registrate a mano, senza spedizione
+    for (const r of v.revisioni) if (r.data && !r.spedizioni.length) segna(faseVicina(fs, r.data), r.data, r.rev, '');
+  }
+  const na = v.stato.toUpperCase() === 'N/A';
+  if (!na) for (const f of fs) puntualitaFase(f, oggi);
+  fs.sort((a, b) => (a.scadenza || '9999').localeCompare(b.scadenza || '9999'));
+  v.fasiStato = fs;
+  const aperta = fs.find(f => !f.consegna && f.scadenza);
+  const ultima = [...fs].reverse().find(f => f.scadenza) ?? fs[fs.length - 1];
+  const corrente = aperta ?? ultima;
+  v.scadenza = corrente?.scadenza ?? '';
+  v.fase = v.fasi.length ? (corrente?.nome || corrente?.descrizione || '') : '';
+  v.previstaCorrente = corrente?.dataPrevista ?? '';
+  v.concordataCorrente = corrente?.dataConcordata ?? '';
+  let p: Puntualita = '';
+  let gg: number | null = null;
+  if (na) p = '';
+  else if (aperta) { p = aperta.puntualita; gg = aperta.giorniRitardo; }
+  else if (fs.some(f => f.consegna)) {
+    const tardi = fs.filter(f => f.puntualita === 'IN RITARDO');
+    p = tardi.length ? 'IN RITARDO' : 'IN TEMPO';
+    gg = tardi.length ? Math.max(...tardi.map(f => f.giorniRitardo ?? 0)) : null;
+  }
+  v.puntualita = p;
+  v.giorniRitardo = gg;
+}
+
+/** Fase proposta per una nuova consegna della voce alla data indicata. */
+export function faseProposta(v: Voce, data: string): Fase | undefined {
+  return v.fasi.length ? faseVicina(v.fasi, data) : undefined;
 }
 
 export function todayIso(d = new Date()): string {
@@ -171,7 +253,7 @@ function vociDi(ev: CodexEvent): string[] {
   switch (ev.type) {
     case 'voce': case 'voce-rimossa': return [ev.id];
     case 'spedizione': return ev.items.map(i => i.voceId);
-    case 'revisione': return [ev.voceId];
+    case 'revisione': case 'abbina-fase': return [ev.voceId];
     default: return [];
   }
 }
@@ -187,7 +269,7 @@ export function annullati(entries: JournalEntry[]): Map<string, { da: string; il
 }
 
 export function buildState(entries: JournalEntry[], oggi = todayIso()): State {
-  const s: State = { voci: new Map(), spedizioni: new Map() };
+  const s: State = { voci: new Map(), spedizioni: new Map(), abbinamenti: new Map() };
   const ordinati = sortEntries(entries);
   const annullate = annullati(ordinati);
   // voci ancora usate da registrazioni valide: se le aveva create una registrazione annullata, si tengono

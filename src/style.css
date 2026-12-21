@@ -336,3 +336,15 @@ body.resizing iframe { pointer-events: none; }
 .risposta.vecchia { opacity: .75; }
 .risposta .row { gap: 8px; align-items: center; }
 .versione { margin: 16px 0 0; padding-top: 8px; border-top: 1px solid var(--line); text-align: right; }
+
+/* fasi di consegna (scheda della voce) */
+.fasi { margin: 8px 0 12px; }
+.fasi-tab { width: 100%; font-size: 12.5px; }
+.fasi-tab tr.riga-scaduta td { color: #c62828; }
+.fasi-consegne { display: flex; flex-direction: column; gap: 4px; }
+.fasi-consegne select { max-width: 60%; }
+.fasi-editor { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.fasi-riga { display: grid; grid-template-columns: 1fr 1fr 22px; gap: 4px; width: 100%; align-items: center; padding-bottom: 6px; border-bottom: 1px solid var(--line, #d9dee8); }
+.fasi-riga.intestazione { border-bottom: none; padding-bottom: 0; }
+.fasi-riga input { min-width: 0; }
+.fasi-riga.intestazione { font-size: 11px; }

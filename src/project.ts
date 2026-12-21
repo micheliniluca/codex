@@ -71,7 +71,7 @@ export async function trovaRegistro(folder: FileSystemDirectoryHandle, suggerita
 export class Project {
   /** Voci del journal già lette: i file del journal non cambiano mai, quindi si leggono una volta sola. */
   private entries = new Map<string, JournalEntry>();
-  state: State = { voci: new Map(), spedizioni: new Map() };
+  state: State = { voci: new Map(), spedizioni: new Map(), abbinamenti: new Map() };
   /** File del journal illeggibili (es. scrittura interrotta): segnalati, non bloccanti. */
   errori: string[] = [];
   /** File del journal con contenuto incoerente (data/utente diversi dal nome, modifiche non valide). */

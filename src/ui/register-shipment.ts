@@ -1,12 +1,12 @@
 // Registrazione di una cartella di consegna/ricezione come spedizione.
-import type { CodexEvent, Direzione, FileRef } from '../model';
+import type { CodexEvent, Direzione, FileRef, Voce } from '../model';
 import type { Project } from '../project';
 import { uuid } from '../project';
 import { getFile, relPath } from '../fsroot';
 import { listFiles, proposeShipment, shipmentEvents, type ShipmentProposal } from '../shipment';
 import { proposeRisposta, righeReport, rispostaEvents, tabelleDocx, type RigaReport, type RispostaProposal } from '../risposta';
 import { readWorkbook } from '../excel';
-import { indexByCodice, normCodice } from '../state';
+import { faseProposta, indexByCodice, normCodice } from '../state';
 import { add, alertBox, clear, fmtDate, h, modal } from './dom';
 
 type Tipo = Direzione | 'risposta';
@@ -58,6 +58,27 @@ export async function registerShipment(project: Project, dir: FileSystemDirector
   const box = h('div', {});
   /** Abbinamenti manuali dei file non riconosciuti: path → {codice, rev}. */
   const manual = new Map<string, { codice: HTMLInputElement; rev: HTMLInputElement }>();
+  /** Fase scelta a mano per i documenti con più fasi: "codice|rev" → id della fase (assente = automatica). */
+  const fasiScelte = new Map<string, string>();
+  const chiaveItem = (i: { codice: string; rev: string }) => `${normCodice(i.codice)}|${i.rev.toUpperCase()}`;
+  /** Prima opzione ("auto: …") di ogni selettore di fase: si aggiorna se cambia la data. */
+  const opzioniAuto: { opt: HTMLOptionElement; voce: Voce }[] = [];
+  const testoAuto = (v: Voce) => { const a = faseProposta(v, data.value); return `auto: ${a ? a.nome || a.descrizione : '—'}`; };
+  data.addEventListener('change', () => { for (const x of opzioniAuto) x.opt.textContent = testoAuto(x.voce); });
+  /** Selettore della fase: "automatica" propone la fase con la scadenza più vicina alla data della spedizione. */
+  const selFase = (i: { codice: string; rev: string; voce: Voce | null }) => {
+    const v = i.voce;
+    if (!v || v.fasi.length < 2) return '';
+    const fs = v.fasiStato.filter(f => f.id);
+    const auto = h('option', { value: '' }, testoAuto(v));
+    opzioniAuto.push({ opt: auto, voce: v });
+    const sel = h('select', { title: 'Fase di consegna che questo invio chiude («auto»: la fase con la scadenza più vicina alla data)' },
+      auto,
+      fs.map(f => h('option', { value: f.id, selected: fasiScelte.get(chiaveItem(i)) === f.id },
+        `${f.nome || f.descrizione || 'fase'}${f.scadenza ? ' – ' + fmtDate(f.scadenza) : ''}${f.consegna ? ' (già consegnata)' : ''}`)));
+    sel.addEventListener('change', () => { if (sel.value) fasiScelte.set(chiaveItem(i), sel.value); else fasiScelte.delete(chiaveItem(i)); });
+    return sel;
+  };
 
   /** Esiti proposti: quelli del cliente nelle Impostazioni e quelli trovati nel report. */
   const esiti = [...new Set([...project.config.esiti, ...[...report.righe.values()].map(r => r.esito)].filter(Boolean))];
@@ -100,14 +121,17 @@ export async function registerShipment(project: Project, dir: FileSystemDirector
     if (tipo === 'risposta') { renderRisposta(); return; }
     clear(box);
     manual.clear();
+    opzioniAuto.length = 0;
     const nuovi = prop.items.filter(i => !i.voce).length;
+    const conFasi = prop.items.some(i => (i.voce?.fasi.length ?? 0) > 1);
     add(box,
       h('h3', {}, `Documenti riconosciuti (${prop.items.length})`),
       prop.items.length ? h('div', { class: 'scroll' }, h('table', { class: 'grid' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Codice'), h('th', {}, 'Rev'), h('th', {}, 'Voce LOD'), h('th', {}, 'File'))),
+        h('thead', {}, h('tr', {}, h('th', {}, 'Codice'), h('th', {}, 'Rev'), h('th', {}, 'Voce LOD'), conFasi ? h('th', {}, 'Fase') : null, h('th', {}, 'File'))),
         h('tbody', {}, prop.items.map(i => h('tr', { class: i.voce ? '' : 'warnrow' },
           h('td', { class: 'mono' }, i.codice), h('td', { class: 'mono' }, i.rev),
           h('td', { class: 'small' }, i.voce ? (i.voce.titolo || '✔') : h('span', { class: 'warn' }, 'non in LOD')),
+          conFasi ? h('td', {}, selFase(i)) : null,
           h('td', {}, i.files.map(f => h('span', { class: 'badge ext-' + f.ext, title: f.path }, f.ext.toUpperCase()))),
         ))))) : h('p', { class: 'muted' }, 'Nessun file riconosciuto dalla codifica del progetto (Impostazioni → codifica).'),
       nuovi ? h('label', { class: 'toggle' }, crea, `Crea ${nuovi} voci nuove per i codici non presenti nella LOD`) : null,
@@ -177,6 +201,11 @@ export async function registerShipment(project: Project, dir: FileSystemDirector
     let it = prop.items.find(i => normCodice(i.codice) === normCodice(c) && i.rev.toUpperCase() === r.toUpperCase());
     if (!it) { it = { codice: c, rev: r, files: [], voce: byCode.get(normCodice(c)) ?? null }; prop.items.push(it); }
     it.files.push(f);
+  }
+  // fase di consegna: quella scelta, altrimenti la più vicina alla data della spedizione
+  for (const it of prop.items) {
+    if (!it.voce?.fasi.length) continue;
+    it.fase = fasiScelte.get(chiaveItem(it)) ?? faseProposta(it.voce, data.value)?.id;
   }
   const final: ShipmentProposal = {
     ...prop, altri: restanti,

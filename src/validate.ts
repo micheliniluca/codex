@@ -1,7 +1,7 @@
 // Validazione dei file del registro (_Codex\journal\*.json).
 // Il registro sta su uno share scrivibile da più persone: ogni file viene trattato come dato non fidato.
 // Si tengono solo i campi previsti, con il tipo previsto; tutto il resto viene scartato.
-import type { CodexEvent, Direzione, FileRef, JournalEntry, SpedizioneData, SpedizioneItem, VoceData } from './model';
+import type { CodexEvent, Direzione, Fase, FileRef, JournalEntry, SpedizioneData, SpedizioneItem, VoceData } from './model';
 
 /** Rende un testo utilizzabile come nome di file. */
 export function safeName(s: string): string {
@@ -50,7 +50,18 @@ export function voceFields(x: unknown): Partial<VoceData> {
   const d = dir(x.direzione); if (d) f.direzione = d;
   if (Array.isArray(x.tag)) f.tag = x.tag.filter((t): t is string => typeof t === 'string').map(t => t.slice(0, 100));
   const c = record(x.campi); if (c) f.campi = c;
+  if (Array.isArray(x.fasi)) f.fasi = x.fasi.slice(0, 50).map(fase).filter((y): y is Fase => !!y);
   return f;
+}
+
+function fase(x: unknown): Fase | undefined {
+  if (!isObj(x)) return undefined;
+  const id = str(x.id)?.slice(0, 60);
+  if (!id) return undefined;
+  return {
+    id, nome: (str(x.nome) ?? '').slice(0, 100), descrizione: str(x.descrizione) ?? '',
+    dataPrevista: date(x.dataPrevista) ?? '', dataConcordata: date(x.dataConcordata) ?? '',
+  };
 }
 
 function spedizioneData(x: unknown, parziale: boolean): Partial<SpedizioneData> | undefined {
@@ -77,8 +88,8 @@ function event(x: unknown): CodexEvent | undefined {
       const items: SpedizioneItem[] = (Array.isArray(x.items) ? x.items : []).flatMap(it => {
         if (!isObj(it)) return [];
         const voceId = str(it.voceId), rev = str(it.rev);
-        const esito = str(it.esito);
-        return voceId && rev !== undefined ? [{ voceId, rev: rev.slice(0, 20), files: files(it.files), ...(esito ? { esito: esito.slice(0, 100) } : {}) }] : [];
+        const esito = str(it.esito), fa = str(it.fase);
+        return voceId && rev !== undefined ? [{ voceId, rev: rev.slice(0, 20), files: files(it.files), ...(esito ? { esito: esito.slice(0, 100) } : {}), ...(fa ? { fase: fa.slice(0, 60) } : {}) }] : [];
       });
       return { type: 'spedizione', id, data: { controparte: '', oggetto: '', cartella: '', note: '', ...data } as SpedizioneData, items, allegati: files(x.allegati) };
     }
@@ -87,6 +98,10 @@ function event(x: unknown): CodexEvent | undefined {
     case 'annulla': {
       const entryId = str(x.entryId);
       return entryId && typeof x.annullata === 'boolean' ? { type: 'annulla', entryId, annullata: x.annullata } : undefined;
+    }
+    case 'abbina-fase': {
+      const spedizioneId = str(x.spedizioneId), voceId = str(x.voceId), fa = str(x.fase);
+      return spedizioneId && voceId && fa !== undefined ? { type: 'abbina-fase', spedizioneId, voceId, fase: fa.slice(0, 60) } : undefined;
     }
     case 'revisione': {
       const voceId = str(x.voceId), rev = str(x.rev);

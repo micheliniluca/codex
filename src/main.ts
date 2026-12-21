@@ -318,6 +318,10 @@ function buildShell(): void {
     openVoce: id => { const v = project?.state.voci.get(id); if (v) { setTab(v.direzione); detail.showVoce(v); } },
     openSpedizione: id => { const s = project?.state.spedizioni.get(id); if (s) { setTab('spedizioni', false); detail.showSpedizione(s); } },
     annullaRegistrazione: (entryId, annullata) => annulla(entryId, annullata),
+    abbinaFase: async (spedizioneId, voceId, fase) => {
+      fatto('Fase della consegna aggiornata', await write([{ type: 'abbina-fase', spedizioneId, voceId, fase }], 'Modifica dal sito'));
+      reopenVoce(voceId);
+    },
   }, panel);
   installDrop();
   // Ctrl+Z fuori dai campi di testo (lì resta l'annulla del browser) e senza finestre aperte

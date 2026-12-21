@@ -28,11 +28,28 @@ export interface VoceData {
   note: string;
   tag: string[];
   campi: Record<string, string>;
+  /**
+   * Fasi di consegna (es. Preliminary, poi Final), ognuna con le sue date. Vuoto = una sola scadenza,
+   * quella di dataPrevista/dataConcordata; se ci sono fasi, valgono le loro date.
+   */
+  fasi: Fase[];
+}
+
+/** Fase di consegna di un documento, con le sue date. */
+export interface Fase {
+  /** Identificativo stabile: le consegne vi fanno riferimento. */
+  id: string;
+  /** Nome della fase, di solito uno degli stati (es. "Preliminary (PRE)"). */
+  nome: string;
+  /** Descrizione, es. il titolo della riga Excel ("PRELIMINARY FOUNDATION LOAD"). */
+  descrizione: string;
+  dataPrevista: string;
+  dataConcordata: string;
 }
 
 export const VOCE_VUOTA: VoceData = {
   codice: '', direzione: 'uscita', titolo: '', area: '', pacchetto: '', dataPrevista: '', dataConcordata: '',
-  stato: '', note: '', tag: [], campi: {},
+  stato: '', note: '', tag: [], campi: {}, fasi: [],
 };
 
 /** Dati di una spedizione (consegna o ricezione). */
@@ -59,6 +76,8 @@ export interface SpedizioneItem {
   files: FileRef[];
   /** Risposta del cliente: esito dell'approvazione (es. "RVC - Reviewed with Comments"). */
   esito?: string;
+  /** Fase che questa consegna chiude (id della fase della voce); assente = la fase con la scadenza più vicina. */
+  fase?: string;
 }
 
 /** Evento elementare del journal. */
@@ -75,7 +94,9 @@ export type CodexEvent =
    * Annulla (annullata = true) o ripristina (false) tutte le modifiche di un file del journal, es. una spedizione
    * registrata per errore. Il file resta: vale l'ultimo annulla/ripristina, e lo storico mostra chi e quando.
    */
-  | { type: 'annulla'; entryId: string; annullata: boolean };
+  | { type: 'annulla'; entryId: string; annullata: boolean }
+  /** Abbina la consegna di una voce in una spedizione a una fase (fase "" = scelta automatica). */
+  | { type: 'abbina-fase'; spedizioneId: string; voceId: string; fase: string };
 
 /** Un file del journal: gruppo di eventi scritti insieme da un utente. */
 export interface JournalEntry {
@@ -124,6 +145,18 @@ export interface Storia {
   testo: string;
 }
 
+/** Fase con l'esito calcolato: consegna abbinata e puntualità. */
+export interface FaseStato extends Fase {
+  /** Concordata se presente, altrimenti prevista. */
+  scadenza: string;
+  /** Prima consegna abbinata a questa fase ("" se non ancora consegnata). */
+  consegna: string;
+  rev: string;
+  spedizioneId: string;
+  puntualita: Puntualita;
+  giorniRitardo: number | null;
+}
+
 export interface Voce extends VoceData {
   id: string;
   revisioni: Revisione[];
@@ -131,8 +164,15 @@ export interface Voce extends VoceData {
   /** Data reale: prima consegna (uscita) o ricezione (ingresso). */
   dataReale: string;
   dataUltimaRev: string;
-  /** Data che fa fede: concordata se presente, altrimenti prevista. */
+  /** Data che fa fede: concordata se presente, altrimenti prevista; con più fasi, quella della prima fase ancora aperta. */
   scadenza: string;
+  /** Fasi con l'esito, ordinate per scadenza (senza fasi: una sola, implicita, con id ""). */
+  fasiStato: FaseStato[];
+  /** Fase che conta ora: la prima ancora aperta, altrimenti l'ultima ("" se la voce non ha fasi). */
+  fase: string;
+  /** Date prevista e concordata della fase che conta ora (senza fasi: quelle della voce). */
+  previstaCorrente: string;
+  concordataCorrente: string;
   puntualita: Puntualita;
   giorniRitardo: number | null;
   /** Esito e data dell'ultima risposta del cliente sull'ultima revisione (vuoti se non ancora commentata). */

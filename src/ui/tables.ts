@@ -125,6 +125,8 @@ function voceMenu(testo: string, colore?: string): HTMLElement {
   el.append(document.createTextNode(testo));
   return el;
 }
+/** Campi delle colonne cambiati nel tempo: vecchio → nuovo (per le disposizioni salvate nel browser). */
+const RINOMINATE: Record<string, string> = { dataPrevista: 'previstaCorrente', dataConcordata: 'concordataCorrente' };
 const titoloCampo = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 
 export class VociTable extends BaseTable<Voce> {
@@ -148,7 +150,7 @@ export class VociTable extends BaseTable<Voce> {
   constructor(el: HTMLElement, opts: Opts<Voce>) {
     super(el, VociTable.colonneBase(), ['codice', 'asc'], opts, 'Nessuna voce. Importa la LOD da Excel o registra una consegna.');
     this.extraFilter = v => v.direzione === this.direzione && (!this.soloAperte || (v.puntualita !== 'IN TEMPO' && v.puntualita !== 'IN RITARDO' && v.stato.toUpperCase() !== 'N/A'))
-      && (!this.soloProssime || this.prossima(v) || scaduta(v)) && (!this.soloScadute || scaduta(v)) && (!this.giorno || (daFare(v) && v.scadenza === this.giorno));
+      && (!this.soloProssime || this.prossima(v) || scaduta(v)) && (!this.soloScadute || scaduta(v)) && (!this.giorno || (daFare(v) && v.fasiStato.some(f => !f.consegna && f.scadenza === this.giorno)));
   }
 
   private static colonneBase(): ColumnDefinition[] {
@@ -158,8 +160,10 @@ export class VociTable extends BaseTable<Voce> {
       text('Titolo', 'titolo', { minWidth: 240, maxWidth: 420 }),
       list('Area', 'area', { width: 120 }),
       list('Pacchetto', 'pacchetto', { width: 150 }),
-      date('Prevista', 'dataPrevista'),
-      date('Concordata', 'dataConcordata'),
+      // con più fasi di consegna: le date della fase che conta ora (la prima ancora aperta)
+      date('Prevista', 'previstaCorrente'),
+      date('Concordata', 'concordataCorrente'),
+      list('Fase', 'fase', { width: 150, tooltip: textTooltip as unknown as ColumnDefinition['tooltip'] }),
       date('Reale', 'dataReale'),
       text('Rev', 'ultimaRev', { width: 64, sorter: (a: string, b: string) => compareRev(a ?? '', b ?? ''), formatter: c => `<span class="mono">${esc(String(c.getValue() ?? ''))}</span>` }),
       list('Puntualità', 'puntualita', {
@@ -230,6 +234,7 @@ export class VociTable extends BaseTable<Voce> {
   private leggiColori(): Colorazione | null {
     try {
       const c = JSON.parse(localStorage.getItem('codex.colori.' + this.chiave) ?? 'null') as Colorazione | null;
+      if (c && RINOMINATE[c.field]) c.field = RINOMINATE[c.field];
       return c && typeof c.field === 'string' && (c.modo === 'casuale' || c.modo === 'ordine') && typeof c.seme === 'number' ? c : null;
     } catch { return null; }
   }
@@ -296,7 +301,11 @@ export class VociTable extends BaseTable<Voce> {
   /** Voci da fare (non consegnate/ricevute, non N/A) della scheda attiva per giorno di scadenza. */
   perGiorno(): Map<string, number> {
     const m = new Map<string, number>();
-    for (const v of this.ultimiDati) if (v.direzione === this.direzione && daFare(v) && v.scadenza) m.set(v.scadenza, (m.get(v.scadenza) ?? 0) + 1);
+    // ogni fase ancora aperta conta nel suo giorno: lo stesso documento può comparire in più giorni
+    for (const v of this.ultimiDati) {
+      if (v.direzione !== this.direzione || !daFare(v)) continue;
+      for (const f of v.fasiStato) if (!f.consegna && f.scadenza) m.set(f.scadenza, (m.get(f.scadenza) ?? 0) + 1);
+    }
     return m;
   }
 
@@ -324,7 +333,10 @@ export class VociTable extends BaseTable<Voce> {
   private leggi(): Disposizione | null {
     try {
       const d = JSON.parse(localStorage.getItem('codex.colonne.' + this.chiave) ?? 'null') as Disposizione | null;
-      return d && Array.isArray(d.ordine) && Array.isArray(d.nascoste) && typeof d.larghezze === 'object' ? d : null;
+      if (!(d && Array.isArray(d.ordine) && Array.isArray(d.nascoste) && typeof d.larghezze === 'object')) return null;
+      // colonne delle date rinominate con le fasi di consegna: la disposizione salvata resta valida
+      const r = (f: string) => RINOMINATE[f] ?? f;
+      return { ordine: d.ordine.map(r), nascoste: d.nascoste.map(r), larghezze: Object.fromEntries(Object.entries(d.larghezze).map(([k, w]) => [r(k), w])) };
     } catch { return null; }
   }
 
@@ -364,7 +376,7 @@ export class VociTable extends BaseTable<Voce> {
   }
 
   protected haystack(v: Voce): string {
-    return [v.codice, v.titolo, v.area, v.pacchetto, v.stato, v.note, v.puntualita, ...v.tag, ...Object.values(v.campi)].join(' ');
+    return [v.codice, v.titolo, v.area, v.pacchetto, v.stato, v.fase, v.note, v.puntualita, ...v.tag, ...Object.values(v.campi), ...v.fasi.map(f => f.descrizione)].join(' ');
   }
 
   setDirezione(d: string): void { this.direzione = d; this.applyFilters(); }

@@ -33,6 +33,7 @@ export async function bulkEdit(voci: Voce[], stati: string[], colonne: ColonnaPe
   });
   const body = h('div', { class: 'bulk-edit' },
     h('p', { class: 'hint' }, `Le modifiche spuntate vengono applicate a tutte le ${voci.length} voci selezionate e registrate nello storico di ognuna. Una data o un valore lasciati vuoti li cancellano.`),
+    voci.some(v => v.fasi.length) ? h('p', { class: 'hint' }, 'Per i documenti con più fasi di consegna le date cambiano nella fase che conta ora (quella mostrata in tabella).') : null,
     ...Object.values(r).map(x => x.el),
     ...extra.map(x => x.r.el),
   );
@@ -52,8 +53,16 @@ export async function bulkEdit(voci: Voce[], stati: string[], colonne: ColonnaPe
     const f: Partial<VoceData> = {};
     if (r.area.chk.checked) f.area = area.value.trim();
     if (r.pacchetto.chk.checked) f.pacchetto = pacchetto.value.trim();
-    if (r.prev.chk.checked) f.dataPrevista = prev.value;
-    if (r.conc.chk.checked) f.dataConcordata = conc.value;
+    // documento con più fasi: le date cambiano nella fase che conta ora (quella mostrata in tabella)
+    const corrente = v.fasi.length ? (v.fasiStato.find(x => !x.consegna && x.scadenza) ?? [...v.fasiStato].reverse().find(x => x.scadenza) ?? v.fasiStato[v.fasiStato.length - 1]) : undefined;
+    if (corrente && (r.prev.chk.checked || r.conc.chk.checked)) {
+      f.fasi = v.fasi.map(x => x.id !== corrente.id ? x : {
+        ...x, ...(r.prev.chk.checked ? { dataPrevista: prev.value } : {}), ...(r.conc.chk.checked ? { dataConcordata: conc.value } : {}),
+      });
+    } else {
+      if (r.prev.chk.checked) f.dataPrevista = prev.value;
+      if (r.conc.chk.checked) f.dataConcordata = conc.value;
+    }
     if (r.stato.chk.checked) f.stato = stato.value;
     if (r.note.chk.checked) f.note = noteModo.value === 'replace' || !v.note ? note.value.trim() : `${v.note} ${note.value.trim()}`.trim();
     if (r.tagAdd.chk.checked || r.tagDel.chk.checked) {

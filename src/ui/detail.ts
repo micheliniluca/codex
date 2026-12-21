@@ -1,6 +1,8 @@
 // Pannello laterale: scheda di una voce (dati modificabili, revisioni, storico) o di una spedizione, con anteprima PDF.
 import type { Project } from '../project';
-import type { FileRef, Spedizione, Voce, VoceData } from '../model';
+import type { Fase, FileRef, Spedizione, Voce, VoceData } from '../model';
+import { uuid } from '../project';
+import { faseVicina } from '../state';
 import { getFile } from '../fsroot';
 import { clear, conferma, fmtDate, h, toast } from './dom';
 import { pillClass } from './tables';
@@ -16,6 +18,8 @@ export interface DetailActions {
   openVoce: (id: string) => void;
   openSpedizione: (id: string) => void;
   annullaRegistrazione: (entryId: string, annullata: boolean) => Promise<void>;
+  /** Abbina la consegna di una voce a una fase ("" = automatica). */
+  abbinaFase: (spedizioneId: string, voceId: string, fase: string) => Promise<void>;
 }
 
 /** Parametri del visualizzatore PDF di Chrome: niente colonna delle miniature, pagina intera. */
@@ -155,12 +159,53 @@ export class DetailPanel {
       return { c, el, val };
     });
     const salva = h('button', { class: 'primary small', disabled: true }, 'Salva modifiche');
+    // fasi di consegna: con più fasi le date si scrivono qui, una riga per fase
+    let fasi: Fase[] | null = v.fasi.length ? structuredClone(v.fasi) : null;
+    const editor = h('div', { class: 'fasi-editor span2' });
+    const lblPrev = h('label', { class: 'field' }, h('span', {}, 'Data prevista'), f.dataPrevista);
+    const lblConc = h('label', { class: 'field' }, h('span', {}, 'Data concordata'), f.dataConcordata);
+    const segnala = () => form.dispatchEvent(new Event('input'));
+    const disegnaFasi = () => {
+      clear(editor);
+      lblPrev.style.display = lblConc.style.display = fasi ? 'none' : '';
+      if (!fasi) {
+        editor.append(h('button', {
+          class: 'link small', title: 'Per documenti da consegnare più volte (es. preliminary, poi final), ognuna con la sua data',
+          onclick: () => {
+            fasi = [
+              { id: uuid(), nome: stati.find(x => x === v.stato) ?? '', descrizione: '', dataPrevista: f.dataPrevista.value, dataConcordata: f.dataConcordata.value },
+              { id: uuid(), nome: '', descrizione: '', dataPrevista: '', dataConcordata: '' },
+            ];
+            disegnaFasi(); segnala();
+          },
+        }, '+ Più fasi di consegna'));
+        return;
+      }
+      const lista = fasi;
+      editor.append(
+        h('div', { class: 'fasi-riga intestazione small muted' }, h('span', {}, 'Fase'), h('span', {}, 'Descrizione'), h('span', {}), h('span', {}, 'Prevista'), h('span', {}, 'Concordata')),
+        ...lista.map((x, i) => {
+          const nome = h('input', { type: 'text', value: x.nome, list: 'stati-fasi', placeholder: 'es. Final (FIN)' });
+          const descr = h('input', { type: 'text', value: x.descrizione, placeholder: 'facoltativa' });
+          const pr = h('input', { type: 'date', value: x.dataPrevista });
+          const co = h('input', { type: 'date', value: x.dataConcordata });
+          nome.addEventListener('input', () => { x.nome = nome.value.trim(); });
+          descr.addEventListener('input', () => { x.descrizione = descr.value.trim(); });
+          pr.addEventListener('input', () => { x.dataPrevista = pr.value; });
+          co.addEventListener('input', () => { x.dataConcordata = co.value; });
+          const togli = h('button', { class: 'link small', title: 'Togli questa fase', onclick: () => { lista.splice(i, 1); if (!lista.length) fasi = null; disegnaFasi(); segnala(); } }, '✕');
+          return h('div', { class: 'fasi-riga' }, nome, descr, togli, pr, co);
+        }),
+        h('datalist', { id: 'stati-fasi' }, stati.filter(x => x && x !== 'N/A').map(x => h('option', { value: x }))),
+        h('button', { class: 'link small', onclick: () => { lista.push({ id: uuid(), nome: '', descrizione: '', dataPrevista: '', dataConcordata: '' }); disegnaFasi(); segnala(); } }, '+ Aggiungi fase'),
+      );
+    };
     const form = h('div', { class: 'edit-grid' },
       h('label', { class: 'field span2' }, h('span', {}, 'Titolo'), f.titolo),
       h('label', { class: 'field' }, h('span', {}, 'Area'), f.area),
       h('label', { class: 'field' }, h('span', {}, 'Pacchetto'), f.pacchetto),
-      h('label', { class: 'field' }, h('span', {}, 'Data prevista'), f.dataPrevista),
-      h('label', { class: 'field' }, h('span', {}, 'Data concordata'), f.dataConcordata),
+      lblPrev, lblConc,
+      editor,
       h('label', { class: 'field' }, h('span', {}, 'Stato'), f.stato),
       h('label', { class: 'field' }, h('span', {}, 'Tag'), f.tag),
       ...extra.map(x => h('label', { class: 'field' }, h('span', {}, x.c.nome), x.el)),
@@ -174,6 +219,9 @@ export class DetailPanel {
     });
     const changed = () => {
       const r = read();
+      // con le fasi le date della voce non contano: restano come sono
+      if (fasi) { delete r.dataPrevista; delete r.dataConcordata; }
+      r.fasi = fasi ?? [];
       const out = Object.fromEntries(Object.entries(r).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(v[k as keyof VoceData]))) as Partial<VoceData>;
       // solo le colonne aggiunte che cambiano: le altre restano come sono (anche se nel frattempo un altro utente le ha modificate)
       const campi = Object.fromEntries(extra.map(x => [x.c.chiave, x.el.value.trim()]).filter(([k, x]) => x !== (v.campi[k] ?? '')));
@@ -182,6 +230,7 @@ export class DetailPanel {
     };
     form.addEventListener('input', () => { salva.disabled = !Object.keys(changed()).length; });
     salva.addEventListener('click', async () => { const c = changed(); if (Object.keys(c).length) await this.actions.saveVoce(v.id, c); });
+    disegnaFasi();
 
     const revs = [...v.revisioni].reverse();
     const firstPdf = revs.flatMap(r => r.files).find(x => x.ext === 'pdf');
@@ -194,11 +243,12 @@ export class DetailPanel {
         v.puntualita ? h('span', { class: 'pill p-' + pillClass(v.puntualita) }, v.puntualita + (v.giorniRitardo ? ` +${v.giorniRitardo} gg` : '')) : null,
       ),
       h('dl', { class: 'facts' },
-        h('dt', {}, 'Scadenza'), h('dd', {}, v.scadenza ? fmtDate(v.scadenza) + (v.dataConcordata ? ' (concordata)' : '') : '—'),
+        h('dt', {}, 'Scadenza'), h('dd', {}, v.scadenza ? fmtDate(v.scadenza) + (v.concordataCorrente ? ' (concordata)' : '') + (v.fase ? ' · ' + v.fase : '') : '—'),
         h('dt', {}, v.direzione === 'uscita' ? 'Prima consegna' : 'Prima ricezione'), h('dd', {}, v.dataReale ? fmtDate(v.dataReale) : '—'),
         h('dt', {}, 'Stato'), h('dd', {}, v.stato ? h('span', { class: 'pill' }, v.stato) : '—'),
         v.direzione === 'uscita' ? [h('dt', {}, 'Esito del cliente'), h('dd', {}, this.esitoCliente(v))] : null,
       ),
+      v.fasi.length ? this.sezioneFasi(v) : null,
       h('details', { class: 'block', open: true }, h('summary', {}, 'Dati della voce'), form),
       h('h3', {}, `Revisioni (${v.revisioni.length})`),
       revs.length ? h('div', { class: 'revs-list' }, revs.map(r => {
@@ -238,6 +288,40 @@ export class DetailPanel {
     ), [v.codice, v.ultimaRev ? 'Rev ' + v.ultimaRev : '', v.titolo].filter(Boolean).join(' · '));
     if (firstPdf) void this.openPdf(firstPdf);
     else this.viewer.append(h('div', { class: 'preview-empty' }, 'Nessun PDF registrato per questa voce.'));
+  }
+
+  /** Fasi di consegna con l'esito, e a quale fase va ogni consegna (modificabile). */
+  private sezioneFasi(v: Voce): Node {
+    const p = this.project();
+    const fs = v.fasiStato.filter(f => f.id);
+    const nomeF = (f: Fase | undefined) => (f ? f.nome || f.descrizione || 'fase senza nome' : '—');
+    const consegne = [...p.state.spedizioni.values()]
+      .filter(s => !s.annullata && !s.risposta)
+      .flatMap(s => s.items.filter(it => it.voceId === v.id).map(it => ({ s, it })))
+      .sort((a, b) => a.s.data.localeCompare(b.s.data));
+    return h('div', { class: 'fasi' },
+      h('h3', {}, `Fasi di consegna (${fs.length})`),
+      h('table', { class: 'grid fasi-tab' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Fase'), h('th', {}, 'Scadenza'), h('th', {}, v.direzione === 'uscita' ? 'Consegnata' : 'Ricevuta'), h('th', {}, ''))),
+        h('tbody', {}, fs.map(f => h('tr', { class: f.consegna ? '' : f.puntualita === 'MANCANTE' ? 'riga-scaduta' : '' },
+          h('td', { title: f.descrizione }, nomeF(f)),
+          h('td', {}, f.scadenza ? fmtDate(f.scadenza) + (f.dataConcordata ? ' (conc.)' : '') : '—'),
+          h('td', {}, f.consegna ? `${fmtDate(f.consegna)}${f.rev ? ' · Rev ' + f.rev : ''}` : '—'),
+          h('td', {}, f.puntualita ? h('span', { class: 'pill p-' + pillClass(f.puntualita) }, f.puntualita + (f.giorniRitardo ? ` +${f.giorniRitardo}` : '')) : ''),
+        )))),
+      consegne.length ? h('details', { class: 'block' }, h('summary', {}, `A quale fase va ogni ${v.direzione === 'uscita' ? 'consegna' : 'ricezione'}`),
+        h('p', { class: 'hint' }, '«Automatica» = la fase con la scadenza più vicina alla data. Cambiala se, per esempio, un nuovo invio della preliminary è stato preso per la final.'),
+        h('div', { class: 'fasi-consegne' }, consegne.map(({ s, it }) => {
+          const scelta = p.state.abbinamenti.get(`${s.id}|${v.id}`) ?? it.fase ?? '';
+          const sel = h('select', {},
+            h('option', { value: '' }, `automatica: ${nomeF(faseVicina(v.fasi, s.data))}`),
+            v.fasi.map(f => h('option', { value: f.id, selected: f.id === scelta }, nomeF(f))));
+          sel.addEventListener('change', () => void this.actions.abbinaFase(s.id, v.id, sel.value));
+          return h('div', { class: 'row' },
+            h('button', { class: 'link small', onclick: () => this.actions.openSpedizione(s.id), title: s.oggetto }, '✉ ' + fmtDate(s.data)),
+            h('span', { class: 'pill rev' }, it.rev), h('span', { class: 'spacer' }), sel);
+        }))) : null,
+    );
   }
 
   /** Esito dell'ultima risposta del cliente, con la revisione a cui si riferisce e la data di ricezione dei commenti. */
