@@ -163,6 +163,7 @@ export class VociTable extends BaseTable<Voce> {
       // con più fasi di consegna: le date della fase che conta ora (la prima ancora aperta)
       date('Prevista', 'previstaCorrente'),
       date('Concordata', 'concordataCorrente'),
+      date('Prossima consegna', 'prossimaConsegna'),
       list('Fase', 'fase', { width: 150, tooltip: textTooltip as unknown as ColumnDefinition['tooltip'] }),
       date('Reale', 'dataReale'),
       text('Rev', 'ultimaRev', { width: 64, sorter: (a: string, b: string) => compareRev(a ?? '', b ?? ''), formatter: c => `<span class="mono">${esc(String(c.getValue() ?? ''))}</span>` }),
@@ -205,9 +206,15 @@ export class VociTable extends BaseTable<Voce> {
     let defs = [...base.slice(0, iTitolo + 1), ...codifica, ...base.slice(iTitolo + 1), ...extra];
     const d = this.leggi();
     if (d) {
-      const pos = (c: ColumnDefinition) => { const i = d.ordine.indexOf(c.field ?? ''); return i < 0 ? Infinity : i; };
-      // le colonne fisse a sinistra (selezione, codice) restano dove sono; le nuove vanno in fondo
+      // le colonne fisse a sinistra (selezione, codice) restano dove sono; quelle nuove vanno dopo la colonna
+      // che le precede nell'ordine predefinito (es. «Prossima consegna» dopo «Concordata»), altrimenti in fondo
       const [fisse, mobili] = [defs.filter(c => c.frozen || !c.field), defs.filter(c => !c.frozen && c.field)];
+      const pos = (c: ColumnDefinition): number => {
+        const i = d.ordine.indexOf(c.field ?? '');
+        if (i >= 0) return i;
+        const k = mobili.indexOf(c);
+        return k > 0 && d.ordine.includes(mobili[k - 1].field ?? '') ? pos(mobili[k - 1]) + 0.5 : Infinity;
+      };
       defs = [...fisse, ...mobili.map((c, i) => ({ c, i })).sort((a, b) => pos(a.c) - pos(b.c) || a.i - b.i).map(x => x.c)];
       for (const c of defs) {
         if (!c.field) continue;

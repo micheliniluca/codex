@@ -168,6 +168,12 @@ export class DetailPanel {
     const disegnaFasi = () => {
       clear(editor);
       lblPrev.style.display = lblConc.style.display = fasi ? 'none' : '';
+      if (!fasi && v.fasiDaColonne) {
+        // fasi dalle colonne data di fase: le date si cambiano nelle colonne, la data prevista non conta
+        lblPrev.style.display = lblConc.style.display = 'none';
+        editor.append(h('p', { class: 'hint' }, `Scadenze dalle colonne di fase: ${v.fasiEff.map(x => x.nome).join(', ')}. Le date si cambiano nei loro campi qui sotto.`));
+        return;
+      }
       if (!fasi) {
         editor.append(h('button', {
           class: 'link small', title: 'Per documenti da consegnare più volte (es. preliminary, poi final), ognuna con la sua data',
@@ -248,7 +254,7 @@ export class DetailPanel {
         h('dt', {}, 'Stato'), h('dd', {}, v.stato ? h('span', { class: 'pill' }, v.stato) : '—'),
         v.direzione === 'uscita' ? [h('dt', {}, 'Esito del cliente'), h('dd', {}, this.esitoCliente(v))] : null,
       ),
-      v.fasi.length ? this.sezioneFasi(v) : null,
+      v.fasiEff.length ? this.sezioneFasi(v) : null,
       h('details', { class: 'block', open: true }, h('summary', {}, 'Dati della voce'), form),
       h('h3', {}, `Revisioni (${v.revisioni.length})`),
       revs.length ? h('div', { class: 'revs-list' }, revs.map(r => {
@@ -314,8 +320,8 @@ export class DetailPanel {
         h('div', { class: 'fasi-consegne' }, consegne.map(({ s, it }) => {
           const scelta = p.state.abbinamenti.get(`${s.id}|${v.id}`) ?? it.fase ?? '';
           const sel = h('select', {},
-            h('option', { value: '' }, `automatica: ${nomeF(faseVicina(v.fasi, s.data))}`),
-            v.fasi.map(f => h('option', { value: f.id, selected: f.id === scelta }, nomeF(f))));
+            h('option', { value: '' }, `automatica: ${nomeF(faseVicina(v.fasiEff, s.data))}`),
+            v.fasiEff.map(f => h('option', { value: f.id, selected: f.id === scelta }, nomeF(f))));
           sel.addEventListener('change', () => void this.actions.abbinaFase(s.id, v.id, sel.value));
           return h('div', { class: 'row' },
             h('button', { class: 'link small', onclick: () => this.actions.openSpedizione(s.id), title: s.oggetto }, '✉ ' + fmtDate(s.data)),

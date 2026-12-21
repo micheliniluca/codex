@@ -167,6 +167,12 @@ export interface Voce extends VoceData {
   /** Data che fa fede: concordata se presente, altrimenti prevista; con più fasi, quella della prima fase ancora aperta. */
   scadenza: string;
   /** Fasi con l'esito, ordinate per scadenza (senza fasi: una sola, implicita, con id ""). */
+  /** Fasi che valgono per le scadenze: quelle della voce o, se non ne ha, quelle dalle colonne data di fase (vuoto = una sola scadenza). */
+  fasiEff: Fase[];
+  /** Fasi ricavate dalle colonne data di fase (non modificabili come fasi: si cambiano nelle colonne). */
+  fasiDaColonne: boolean;
+  /** Scadenza della prossima fase ancora da consegnare ('' se non ce ne sono). */
+  prossimaConsegna: string;
   fasiStato: FaseStato[];
   /** Fase che conta ora: la prima ancora aperta, altrimenti l'ultima ("" se la voce non ha fasi). */
   fase: string;
@@ -222,6 +228,8 @@ export interface ColonnaPersonalizzata {
   tipo: 'testo' | 'data' | 'elenco';
   /** Solo per il tipo "elenco": valori proposti. */
   valori: string[];
+  /** Solo per il tipo "data": la colonna è la scadenza di una fase di consegna (es. PRELIMINARY, FINAL). */
+  fase?: boolean;
 }
 
 export interface ProjectConfig {

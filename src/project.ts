@@ -4,7 +4,7 @@
 // I percorsi dei documenti sono sempre relativi alla cartella del progetto, ovunque stia il registro.
 import { defaultConfig, type CodexEvent, type JournalEntry, type ProjectConfig } from './model';
 import { readJson, writeJson } from './fsroot';
-import { buildState, type State } from './state';
+import { buildState, colonneFase, type State } from './state';
 
 export const CODEX_DIR = '_Codex';
 
@@ -134,7 +134,7 @@ export class Project {
   /** Rilegge configurazione e nuove voci del journal (scritte anche da altri utenti). */
   async refresh(): Promise<void> {
     const cfg = await readJson<ProjectConfig>(this.dir, 'config.json');
-    if (cfg) this.config = { ...defaultConfig(cfg.nome), ...cfg, version: 2 };
+    if (cfg) this.config = { ...defaultConfig(cfg.nome), ...cfg, version: 2, colonne: colonneValide(cfg.colonne) };
     const jd = await this.journalDir();
     this.errori = [];
     for await (const h of jd.values()) {
@@ -151,7 +151,7 @@ export class Project {
         this.errori.push(h.name);
       }
     }
-    this.state = buildState([...this.entries.values()]);
+    this.ricostruisci();
     this.anomalie = [...this.anomaliePerFile.values()];
   }
 
@@ -170,6 +170,12 @@ export class Project {
     await this.ensureWrite();
     this.config = cfg;
     await writeJson(this.dir, 'config.json', cfg);
+    this.ricostruisci(); // le colonne di fase cambiano le scadenze
+  }
+
+  /** Stato dal journal, con le colonne di fase della configurazione attuale. */
+  private ricostruisci(): void {
+    this.state = buildState([...this.entries.values()], undefined, colonneFase(this.config.colonne));
   }
 
   /**
@@ -200,7 +206,7 @@ export class Project {
     const entry: JournalEntry = { id, at: now.toISOString(), user, ...(descrizione ? { descrizione } : {}), events };
     await writeJson(await this.journalDir(), `${id}.json`, entry);
     this.entries.set(id, entry);
-    this.state = buildState([...this.entries.values()]);
+    this.ricostruisci();
     return id;
   }
 }

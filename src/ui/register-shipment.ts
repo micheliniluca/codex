@@ -68,7 +68,7 @@ export async function registerShipment(project: Project, dir: FileSystemDirector
   /** Selettore della fase: "automatica" propone la fase con la scadenza più vicina alla data della spedizione. */
   const selFase = (i: { codice: string; rev: string; voce: Voce | null }) => {
     const v = i.voce;
-    if (!v || v.fasi.length < 2) return '';
+    if (!v || v.fasiEff.length < 2) return '';
     const fs = v.fasiStato.filter(f => f.id);
     const auto = h('option', { value: '' }, testoAuto(v));
     opzioniAuto.push({ opt: auto, voce: v });
@@ -123,7 +123,7 @@ export async function registerShipment(project: Project, dir: FileSystemDirector
     manual.clear();
     opzioniAuto.length = 0;
     const nuovi = prop.items.filter(i => !i.voce).length;
-    const conFasi = prop.items.some(i => (i.voce?.fasi.length ?? 0) > 1);
+    const conFasi = prop.items.some(i => (i.voce?.fasiEff.length ?? 0) > 1);
     add(box,
       h('h3', {}, `Documenti riconosciuti (${prop.items.length})`),
       prop.items.length ? h('div', { class: 'scroll' }, h('table', { class: 'grid' },
@@ -204,7 +204,7 @@ export async function registerShipment(project: Project, dir: FileSystemDirector
   }
   // fase di consegna: quella scelta, altrimenti la più vicina alla data della spedizione
   for (const it of prop.items) {
-    if (!it.voce?.fasi.length) continue;
+    if (!it.voce?.fasiEff.length) continue;
     it.fase = fasiScelte.get(chiaveItem(it)) ?? faseProposta(it.voce, data.value)?.id;
   }
   const final: ShipmentProposal = {

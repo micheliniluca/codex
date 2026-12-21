@@ -171,6 +171,7 @@ td.warn { color: var(--warn); }
 .nuova-colonna .row.wrap { flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .colonne-pers { display: flex; flex-direction: column; gap: 6px; }
 .colonna-pers { display: grid; grid-template-columns: 1fr 140px 2fr auto; gap: 6px; align-items: center; }
+.colonna-pers > label.check { white-space: nowrap; }
 .colonne-lista { display: grid; grid-template-columns: repeat(2, minmax(160px, 1fr)); gap: 6px 18px; margin: 8px 0 12px; }
 .schema-info { margin: 0 0 8px; font-size: 13px; }
 .schema-info .row.wrap { flex-wrap: wrap; gap: 4px 12px; align-items: center; }

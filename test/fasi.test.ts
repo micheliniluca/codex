@@ -129,3 +129,42 @@ describe('export e reimport con fasi', () => {
     expect(d[0].cambi).toEqual({ titolo: 'LOAD' });
   });
 });
+
+describe('fasi dalle colonne data di fase', () => {
+  const colonne = [{ chiave: 'working', nome: 'WORKING COPY' }, { chiave: 'prelim', nome: 'PRELIMINARY' }, { chiave: 'final', nome: 'FINAL' }];
+  const voceCol = entry('2026-10-01T10:00:00Z', [{ type: 'voce', id: 'V', fields: {
+    codice: 'ABC10010', direzione: 'uscita', dataPrevista: '2026-11-10', campi: { prelim: '2026-11-10', final: '2026-12-29', working: '' },
+  } }]);
+
+  it('consegnata la preliminary, resta da fare la final: prossima consegna 29/12', () => {
+    const v = buildState([voceCol, sped('S1', '2026-11-15', 'A')], oggi, colonne).voci.get('V')!;
+    expect(v.fasiDaColonne).toBe(true);
+    expect(v.fasiStato.map(f => [f.id, f.nome, f.consegna, f.puntualita, f.giorniRitardo])).toEqual([
+      ['col:prelim', 'PRELIMINARY', '2026-11-15', 'IN RITARDO', 5], ['col:final', 'FINAL', '', 'NON ANCORA DOVUTO', null]]);
+    expect(v.puntualita).toBe('NON ANCORA DOVUTO');
+    expect(v.scadenza).toBe('2026-12-29');
+    expect(v.prossimaConsegna).toBe('2026-12-29');
+    expect(v.fase).toBe('FINAL');
+  });
+
+  it('senza colonne di fase in configurazione resta una sola scadenza, come prima', () => {
+    const v = buildState([voceCol, sped('S1', '2026-11-15', 'A')], oggi).voci.get('V')!;
+    expect(v.fasiDaColonne).toBe(false);
+    expect(v.puntualita).toBe('IN RITARDO');
+    expect(v.prossimaConsegna).toBe('');
+  });
+
+  it('la consegna si può riassegnare a una fase da colonna', () => {
+    const v = buildState([voceCol, sped('S1', '2026-11-15', 'A'),
+      entry('2026-11-20T10:00:00Z', [{ type: 'abbina-fase', spedizioneId: 'S1', voceId: 'V', fase: 'col:final' }])], oggi, colonne).voci.get('V')!;
+    expect(v.fasiStato.map(f => f.consegna)).toEqual(['', '2026-11-15']);
+    expect(v.puntualita).toBe('MANCANTE');
+    expect(v.prossimaConsegna).toBe('2026-11-10');
+  });
+
+  it('le fasi della voce prevalgono sulle colonne', () => {
+    const v = buildState([voce, sped('S1', '2026-11-04', 'A')], oggi, colonne).voci.get('V')!;
+    expect(v.fasiDaColonne).toBe(false);
+    expect(v.fasiStato.map(f => f.id)).toEqual(['f1', 'f2']);
+  });
+});

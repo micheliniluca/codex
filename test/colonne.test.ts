@@ -28,6 +28,16 @@ describe('colonne aggiunte', () => {
       { chiave: 'fase', nome: 'Fase', tipo: 'testo', valori: ['A', 'B'] },
     ]);
     expect(colonneValide(undefined)).toEqual([]);
+    // «fase di consegna» solo per le colonne data, e solo se vale proprio true
+    expect(colonneValide([
+      { chiave: 'final', nome: 'FINAL', tipo: 'data', valori: [], fase: true },
+      { chiave: 'note2', nome: 'Note 2', tipo: 'testo', valori: [], fase: true },
+      { chiave: 'adv', nome: 'ADV', tipo: 'data', valori: [], fase: 'sì' },
+    ])).toEqual([
+      { chiave: 'final', nome: 'FINAL', tipo: 'data', valori: [], fase: true },
+      { chiave: 'note2', nome: 'Note 2', tipo: 'testo', valori: [] },
+      { chiave: 'adv', nome: 'ADV', tipo: 'data', valori: [] },
+    ]);
   });
 
   it('due utenti che modificano colonne diverse non si sovrascrivono', () => {

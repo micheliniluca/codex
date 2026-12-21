@@ -24,7 +24,7 @@ export function colonneValide(x: unknown): ColonnaPersonalizzata[] {
     if (!nome || !chiave || out.some(y => y.chiave === chiave)) continue;
     const tipo = TIPI.includes(o.tipo as typeof TIPI[number]) ? o.tipo as ColonnaPersonalizzata['tipo'] : 'testo';
     const valori = Array.isArray(o.valori) ? [...new Set(o.valori.filter((v): v is string => typeof v === 'string').map(v => v.trim().slice(0, 100)).filter(Boolean))].slice(0, 200) : [];
-    out.push({ chiave, nome, tipo, valori });
+    out.push({ chiave, nome, tipo, valori, ...(tipo === 'data' && o.fase === true ? { fase: true } : {}) });
   }
   return out;
 }

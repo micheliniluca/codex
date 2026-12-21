@@ -34,6 +34,7 @@ export async function bulkEdit(voci: Voce[], stati: string[], colonne: ColonnaPe
   const body = h('div', { class: 'bulk-edit' },
     h('p', { class: 'hint' }, `Le modifiche spuntate vengono applicate a tutte le ${voci.length} voci selezionate e registrate nello storico di ognuna. Una data o un valore lasciati vuoti li cancellano.`),
     voci.some(v => v.fasi.length) ? h('p', { class: 'hint' }, 'Per i documenti con più fasi di consegna le date cambiano nella fase che conta ora (quella mostrata in tabella).') : null,
+    voci.some(v => v.fasiDaColonne) ? h('p', { class: 'hint' }, 'Per i documenti con le scadenze nelle colonne di fase la data prevista non conta: cambia la colonna della fase.') : null,
     ...Object.values(r).map(x => x.el),
     ...extra.map(x => x.r.el),
   );

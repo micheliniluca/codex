@@ -287,9 +287,14 @@ export async function editProjectSettings(cfg: ProjectConfig, registro = '_Codex
       nome.addEventListener('input', () => { c.nome = nome.value; });
       const tipo = h('select', {}, ...(['testo', 'data', 'elenco'] as const).map(t => h('option', { value: t, selected: c.tipo === t }, t === 'elenco' ? 'elenco di valori' : t)));
       const valori = h('input', { type: 'text', value: c.valori.join(', '), placeholder: 'valori separati da virgola', disabled: c.tipo !== 'elenco' });
-      tipo.addEventListener('change', () => { c.tipo = tipo.value as typeof c.tipo; valori.disabled = c.tipo !== 'elenco'; });
+      const fase = h('input', { type: 'checkbox', checked: !!c.fase });
+      const faseLbl = h('label', { class: 'check', title: 'La data di questa colonna è la scadenza di una fase di consegna (es. PRELIMINARY, FINAL): conta nelle prossime consegne, negli scaduti e nel calendario' }, fase, 'fase di consegna');
+      fase.addEventListener('change', () => { c.fase = fase.checked; });
+      const aggiorna = () => { valori.style.display = c.tipo === 'data' ? 'none' : ''; faseLbl.style.display = c.tipo === 'data' ? '' : 'none'; };
+      tipo.addEventListener('change', () => { c.tipo = tipo.value as typeof c.tipo; valori.disabled = c.tipo !== 'elenco'; aggiorna(); });
       valori.addEventListener('input', () => { c.valori = [...new Set(valori.value.split(',').map(x => x.trim()).filter(Boolean))]; });
-      colonneEl.append(h('div', { class: 'colonna-pers' }, nome, tipo, valori,
+      aggiorna();
+      colonneEl.append(h('div', { class: 'colonna-pers' }, nome, tipo, valori, faseLbl,
         h('button', { class: 'icon', title: 'Elimina la colonna (i valori restano nello storico)', onclick: () => { work.colonne.splice(i, 1); renderColonne(); } }, '✕')));
     });
   }
@@ -357,6 +362,6 @@ export async function editProjectSettings(cfg: ProjectConfig, registro = '_Codex
   work.controparte = controparte.value.trim();
   work.percorsoRete = percorso.value.trim();
   work.esempi = samples().slice(0, 50);
-  for (const c of work.colonne) { c.nome = c.nome.trim(); if (c.tipo !== 'elenco') c.valori = []; }
+  for (const c of work.colonne) { c.nome = c.nome.trim(); if (c.tipo !== 'elenco') c.valori = []; if (c.tipo === 'data' && c.fase) c.fase = true; else delete c.fase; }
   return work;
 }

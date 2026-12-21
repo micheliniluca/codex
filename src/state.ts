@@ -41,7 +41,7 @@ function nuovaVoce(id: string): Voce {
   return {
     ...structuredClone(VOCE_VUOTA), id, revisioni: [], ultimaRev: '', dataReale: '', dataUltimaRev: '',
     scadenza: '', puntualita: '', giorniRitardo: null, esito: '', dataEsito: '', storico: [],
-    fasiStato: [], fase: '', previstaCorrente: '', concordataCorrente: '',
+    fasiStato: [], fasiEff: [], fasiDaColonne: false, prossimaConsegna: '', fase: '', previstaCorrente: '', concordataCorrente: '',
   };
 }
 
@@ -128,7 +128,7 @@ export function giorni(a: string, b: string): number {
 }
 
 /** Collega le spedizioni alle revisioni e calcola le grandezze derivate. */
-function derive(s: State, oggi: string): void {
+function derive(s: State, oggi: string, colonneFase: ColonnaFase[]): void {
   const sped = [...s.spedizioni.values()].sort((a, b) => a.data.localeCompare(b.data) || a.registrataIl.localeCompare(b.registrataIl));
   /** Consegne (o ricezioni) di ogni voce, in ordine di data: servono per le fasi. */
   const consegne = new Map<string, { sp: Spedizione; it: SpedizioneItem }[]>();
@@ -163,9 +163,26 @@ function derive(s: State, oggi: string): void {
     const risposta = ultima?.risposte[ultima.risposte.length - 1];
     v.esito = risposta?.esito ?? '';
     v.dataEsito = risposta?.data ?? '';
+    v.fasiEff = v.fasi.length ? v.fasi : fasiDaColonne(v, colonneFase);
+    v.fasiDaColonne = !v.fasi.length && v.fasiEff.length > 0;
     calcolaFasi(v, consegne.get(v.id) ?? [], s.abbinamenti, oggi);
     v.storico.sort((a, b) => a.at.localeCompare(b.at));
   }
+}
+
+/** Colonna data che fa da scadenza di una fase di consegna. */
+export interface ColonnaFase { chiave: string; nome: string }
+
+/** Colonne di fase dalla configurazione del progetto. */
+export function colonneFase(colonne: { chiave: string; nome: string; tipo: string; fase?: boolean }[] = []): ColonnaFase[] {
+  return colonne.filter(c => c.tipo === 'data' && c.fase).map(c => ({ chiave: c.chiave, nome: c.nome }));
+}
+
+/** Fasi dalle colonne data di fase compilate (id "col:<chiave>", stabile per gli abbinamenti). */
+export function fasiDaColonne(v: Pick<VoceData, 'campi'>, colonne: ColonnaFase[]): Fase[] {
+  return colonne
+    .filter(c => /^\d{4}-\d{2}-\d{2}$/.test(v.campi[c.chiave] ?? ''))
+    .map(c => ({ id: 'col:' + c.chiave, nome: c.nome, descrizione: '', dataPrevista: v.campi[c.chiave], dataConcordata: '' }));
 }
 
 /** Fasi della voce: quelle indicate, oppure una sola implicita (id "") con le date della voce. */
@@ -200,11 +217,11 @@ function puntualitaFase(f: FaseStato, oggi: string): void {
 
 /** Abbina le consegne alle fasi e calcola scadenza, fase corrente e puntualità della voce. */
 function calcolaFasi(v: Voce, cons: { sp: Spedizione; it: SpedizioneItem }[], abbinamenti: Map<string, string>, oggi: string): void {
-  const fs: FaseStato[] = fasiDi(v).map(f => ({ ...f, scadenza: f.dataConcordata || f.dataPrevista, consegna: '', rev: '', spedizioneId: '', puntualita: '', giorniRitardo: null }));
+  const fs: FaseStato[] = (v.fasiEff.length ? v.fasiEff : fasiDi(v)).map(f => ({ ...f, scadenza: f.dataConcordata || f.dataPrevista, consegna: '', rev: '', spedizioneId: '', puntualita: '', giorniRitardo: null }));
   const segna = (f: FaseStato | undefined, data: string, rev: string, spId: string) => {
     if (f && data && (!f.consegna || data < f.consegna)) { f.consegna = data; f.rev = rev; f.spedizioneId = spId; }
   };
-  if (!v.fasi.length) {
+  if (!v.fasiEff.length) {
     // una sola scadenza: vale la prima consegna (anche una revisione con data inserita a mano)
     segna(fs[0], v.dataReale, v.revisioni.find(r => r.data === v.dataReale)?.rev ?? '', v.revisioni.find(r => r.data === v.dataReale)?.spedizioni[0] ?? '');
   } else {
@@ -223,7 +240,8 @@ function calcolaFasi(v: Voce, cons: { sp: Spedizione; it: SpedizioneItem }[], ab
   const ultima = [...fs].reverse().find(f => f.scadenza) ?? fs[fs.length - 1];
   const corrente = aperta ?? ultima;
   v.scadenza = corrente?.scadenza ?? '';
-  v.fase = v.fasi.length ? (corrente?.nome || corrente?.descrizione || '') : '';
+  v.fase = v.fasiEff.length ? (corrente?.nome || corrente?.descrizione || '') : '';
+  v.prossimaConsegna = na ? '' : aperta?.scadenza ?? '';
   v.previstaCorrente = corrente?.dataPrevista ?? '';
   v.concordataCorrente = corrente?.dataConcordata ?? '';
   let p: Puntualita = '';
@@ -241,7 +259,7 @@ function calcolaFasi(v: Voce, cons: { sp: Spedizione; it: SpedizioneItem }[], ab
 
 /** Fase proposta per una nuova consegna della voce alla data indicata. */
 export function faseProposta(v: Voce, data: string): Fase | undefined {
-  return v.fasi.length ? faseVicina(v.fasi, data) : undefined;
+  return v.fasiEff.length ? faseVicina(v.fasiEff, data) : undefined;
 }
 
 export function todayIso(d = new Date()): string {
@@ -268,7 +286,7 @@ export function annullati(entries: JournalEntry[]): Map<string, { da: string; il
   return out;
 }
 
-export function buildState(entries: JournalEntry[], oggi = todayIso()): State {
+export function buildState(entries: JournalEntry[], oggi = todayIso(), colonne: ColonnaFase[] = []): State {
   const s: State = { voci: new Map(), spedizioni: new Map(), abbinamenti: new Map() };
   const ordinati = sortEntries(entries);
   const annullate = annullati(ordinati);
@@ -301,7 +319,7 @@ export function buildState(entries: JournalEntry[], oggi = todayIso()): State {
       if (v) v.storico.push({ at: e.at, user: e.user, testo });
     }
   }
-  derive(s, oggi);
+  derive(s, oggi, colonne);
   return s;
 }
 
